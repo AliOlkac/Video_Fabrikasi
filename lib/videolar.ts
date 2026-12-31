@@ -335,12 +335,12 @@ export async function videoSil(id: string, kim: Kim): Promise<void> {
   if (!v) return;
   const db = await veritabani();
   const paylasimlar = await db
-    .select({ durum: sema.paylasimlar.durum, hedef: sema.hedefler.durum })
+    .select({ ad: sema.paylasimlar.ad, durum: sema.paylasimlar.durum, hedef: sema.hedefler.durum })
     .from(sema.paylasimlar)
     .leftJoin(sema.hedefler, eq(sema.hedefler.paylasimId, sema.paylasimlar.id))
     .where(eq(sema.paylasimlar.videoId, id));
-  const bekleyen = paylasimlar.some((p) => p.durum !== "iptal" && (p.durum !== "onaylandi" || (p.hedef && BITMEMIS.includes(p.hedef))));
-  if (bekleyen) throw new IsKurali("Bu videonun bekleyen bir paylaşımı var. Önce o paylaşımı iptal et.");
+  const bitmemis = [...new Set(paylasimlar.filter((p) => p.durum !== "iptal" && (p.durum !== "onaylandi" || (p.hedef && BITMEMIS.includes(p.hedef)))).map((p) => `"${p.ad}"`))];
+  if (bitmemis.length) throw new IsKurali(`Bu videonun bitmemiş paylaşımı var: ${bitmemis.slice(0, 3).join(", ")}. Önce onu iptal et, sonra videoyu sil.`);
   await dosyaSil([v.dosyaYolu, v.kapakYolu, v.karelerYolu]);
   if (paylasimlar.length) {
     await db

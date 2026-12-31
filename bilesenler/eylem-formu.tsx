@@ -1,7 +1,7 @@
 "use client";
 
 import { LoaderCircle, TriangleAlert } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { unstable_isUnrecognizedActionError, unstable_rethrow, useRouter } from "next/navigation";
 import { createContext, startTransition, useActionState, useContext, useEffect, useRef, useState, type ComponentProps } from "react";
 import type { EylemSonucu } from "@/lib/eylem";
 import { useBildir } from "./bildirim";
@@ -18,22 +18,51 @@ type Ozellik = Omit<ComponentProps<"form">, "action" | "onSubmit"> & {
   bitince?: (sonuc: EylemSonucu) => void;
 };
 
+/** İşlemi çağırır. Bağlantı koparsa sayfa çökmez, yazılanlar durur. */
+async function cagir(eylem: Ozellik["eylem"], form: FormData): Promise<EylemSonucu> {
+  try {
+    return await eylem(form);
+  } catch (hata) {
+    unstable_rethrow(hata);
+    const mesaj = unstable_isUnrecognizedActionError(hata) ? "Panel güncellendi. Sayfayı yenileyip yeniden dene." : "Panele ulaşılamadı. İnternet bağlantına bakıp yeniden dene.";
+    return { tamam: false, mesaj, ayrintilar: [], sira: Date.now() };
+  }
+}
+
+/** Bu süreden kısa görünen hata okunmamış sayılır. */
+const OKUMA_MS = 1500;
+
 /** Sunucu işlemini çağıran form. Hatayı formun içinde, başarıyı alttaki bildirimde gösterir. */
 export function EylemFormu({ eylem, gizli, bitince, children, ...p }: Ozellik) {
-  const [sonuc, calistir, bekliyor] = useActionState<EylemSonucu | null, FormData>((_, form) => eylem(form), null);
   const [gonderen, setGonderen] = useState<string | null>(null);
   const bildir = useBildir();
   const yol = useRouter();
-  const islenen = useRef(0);
+  const sonHata = useRef<{ mesaj: string; an: number } | null>(null);
 
+  // Sonuç burada işlenir, sonraki çizimde değil: işlem ekranı tazeleyip formu
+  // yenisiyle değiştirebilir, o zaman mesaj da yönlendirme de kaybolurdu.
+  const [sonuc, calistir, bekliyor] = useActionState<EylemSonucu | null, FormData>(async (_, form) => {
+    const s = await cagir(eylem, form);
+    sonHata.current = s.tamam ? null : { mesaj: s.mesaj, an: Date.now() };
+    if (s.tamam) {
+      if (s.mesaj) bildir(s.mesaj);
+      // Tazelenen ekranla birlikte görünsün; arada eski bilgi bir an geri gelmesin.
+      startTransition(() => {
+        bitince?.(s);
+        if (s.git) yol.push(s.git);
+      });
+    }
+    return s;
+  }, null);
+
+  // Tazeleme, hatayı okunmadan götürürse hata alttaki bildirimde görünür.
   useEffect(() => {
-    if (!sonuc || sonuc.sira === islenen.current) return;
-    islenen.current = sonuc.sira;
-    if (!sonuc.tamam) return;
-    if (sonuc.mesaj) bildir(sonuc.mesaj);
-    if (sonuc.git) yol.push(sonuc.git);
-    bitince?.(sonuc);
-  }, [sonuc, bildir, yol, bitince]);
+    return () => {
+      const h = sonHata.current;
+      sonHata.current = null;
+      if (h && Date.now() - h.an < OKUMA_MS) bildir(h.mesaj, "hata");
+    };
+  }, [bildir]);
 
   return (
     <form

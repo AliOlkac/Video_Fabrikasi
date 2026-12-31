@@ -480,7 +480,7 @@ export function araclariKur(server: McpServer, s: { arkada: Arkada; bekleMs?: nu
         .max(40)
         .describe("Videonun gideceği hesaplar ve her birinin metni"),
       zaman: zaman.optional().describe("Yayın saati, panelin saat diliminde: 2026-01-24T19:30. Verilmezse onaylanır onaylanmaz yayınlanır."),
-      ad: z.string().max(120).optional().describe("Panelde görünecek kısa ad; verilmezse videonun adı"),
+      ad: z.string().max(120).optional().describe("Panelde görünecek kısa ad; verilmezse YouTube başlığı, o da yoksa videonun adı"),
       not: z.string().max(1000).optional().describe("Onay ekranında yöneticinin göreceği kısa not: neyi neden böyle yaptığın"),
       taslak: z.boolean().optional().describe("true: onaya göndermeden taslak olarak sakla"),
       tekrar_izni: z.boolean().optional().describe("true: aynı video aynı hesaba bilerek ikinci kez gidiyor. Yalnızca kullanıcı açıkça isterse."),

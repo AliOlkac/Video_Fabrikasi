@@ -24,11 +24,23 @@ export default async function HesapSecSayfasi({ searchParams }: { searchParams: 
   const [markalar, ekliler] = await Promise.all([markalariGetir(), hesaplariGetir()]);
   const markaListesi = markalar.map(({ id, ad }) => ({ id, ad }));
 
+  const eklisi = (a: Aday) => ekliler.find((e) => e.platform === a.platform && e.hariciKimlik === a.hariciKimlik);
   // Ekrana yalnızca görünen bilgiler gider; anahtarlar sunucuda kalır.
-  const gorunen = (a: Aday, istenenMarka: string | null): GorunenAday => {
-    const ekli = ekliler.find((e) => e.platform === a.platform && e.hariciKimlik === a.hariciKimlik);
-    const varsayilan = ekli ? (ekli.markaId ?? "") : (istenenMarka ?? markaTahmini(a, markalar) ?? "yeni");
-    return { anahtar: adayAnahtari(a), platform: a.platform, ad: a.ad, kullaniciAdi: a.kullaniciAdi, resimUrl: a.resimUrl, ekli: Boolean(ekli), marka: varsayilan };
+  const gorunen = (a: Aday, istenenMarka: string | null, es?: Aday): GorunenAday => {
+    const ekli = eklisi(a);
+    // Facebook sayfasına bağlı Instagram hesabı aynı kanalındır: biri tanınınca diğeri de tanınır.
+    const esMarkasi = es && (eklisi(es)?.markaId ?? markaTahmini(es, markalar));
+    const marka = ekli ? (ekli.markaId ?? "") : (istenenMarka ?? markaTahmini(a, markalar) ?? esMarkasi ?? "yeni");
+    return {
+      anahtar: adayAnahtari(a),
+      platform: a.platform,
+      ad: a.ad,
+      kullaniciAdi: a.kullaniciAdi,
+      resimUrl: a.resimUrl,
+      ekli: Boolean(ekli),
+      marka,
+      yeniMarkaAdi: es && a.platform === "instagram" ? es.ad : a.ad,
+    };
   };
 
   if (typeof secim === "string") {
@@ -66,7 +78,7 @@ export default async function HesapSecSayfasi({ searchParams }: { searchParams: 
   }
   const istenen = markalar.some((m) => m.id === marka) ? String(marka) : null;
   const sira = (p: GorunenAday["platform"]) => (p === platform ? -1 : PLATFORMLAR.indexOf(p));
-  const adaylar = liste.adaylar.map((a) => gorunen(a, istenen && a.platform === platform ? istenen : null)).sort((a, b) => sira(a.platform) - sira(b.platform));
+  const adaylar = liste.adaylar.map((a) => gorunen(a, istenen && a.platform === platform ? istenen : null, bagliHesap(a, liste.adaylar))).sort((a, b) => sira(a.platform) - sira(b.platform));
 
   const yeniVar = adaylar.some((a) => !a.ekli);
 
@@ -115,6 +127,12 @@ export default async function HesapSecSayfasi({ searchParams }: { searchParams: 
   );
 }
 
+/** Facebook sayfasının Instagram hesabı ya da Instagram hesabının sayfası */
+function bagliHesap(a: Aday, hepsi: Aday[]): Aday | undefined {
+  if (a.platform === "facebook") return hepsi.find((b) => b.platform === "instagram" && b.hariciKimlik === a.bilgi.instagram);
+  return hepsi.find((b) => b.platform === "facebook" && b.bilgi.instagram === a.hariciKimlik);
+}
+
 function Liste({ adaylar, markalar, secim, one }: { adaylar: GorunenAday[]; markalar: { id: string; ad: string }[]; secim?: string; one?: unknown }) {
   // Meta'da ekli hesapların izni kendiliğinden tazelendi; izin ekranından gelenlerde seçilenin izni yenilenir.
   const secilebilir = (a: GorunenAday) => !a.ekli || Boolean(secim);
@@ -150,7 +168,7 @@ function TekHesap({ aday: a, markalar, secim }: { aday: GorunenAday; markalar: {
           <Etiket id="marka" yardim="Aynı kanalın diğer hesaplarıyla birlikte duracağı yer.">
             Marka
           </Etiket>
-          <MarkaSecimi id="marka" markalar={markalar} varsayilan={a.marka} oneri={a.ad} ek={a.anahtar} />
+          <MarkaSecimi id="marka" markalar={markalar} varsayilan={a.marka} oneri={a.yeniMarkaAdi} ek={a.anahtar} />
         </div>
         <div className="mt-6 flex flex-wrap gap-2.5">
           <GonderDugmesi bekleyen="Kaydediliyor">{a.ekli ? "Kaydet" : "Evet, bu hesabı ekle"}</GonderDugmesi>

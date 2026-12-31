@@ -183,7 +183,8 @@ describe("düzenleme, silme ve temizlik", () => {
 
   it("bekleyen paylaşımı olan video silinmez, geçmişi olanın yalnızca dosyası silinir", async () => {
     const bekleyen = await paylasilmis("bekliyor", 1);
-    await expect(V.videoSil(bekleyen.id, CLAUDE)).rejects.toThrow(/iptal et/);
+    await expect(V.videoSil(bekleyen.id, CLAUDE)).rejects.toThrow(/bitmemiş paylaşımı var: ".+"\. Önce onu iptal et/);
+    expect(dunya.depo.has(bekleyen.dosyaYolu!)).toBe(true);
     const gecmisli = await paylasilmis("yayinda", 1);
     await V.videoSil(gecmisli.id, CLAUDE);
     expect((await V.videoGetir(gecmisli.id))!.durum).toBe("temizlendi");

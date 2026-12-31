@@ -14,7 +14,7 @@ import { hesapGetir, type HesapGorunum } from "@/lib/hesaplar";
 import { markalariGetir } from "@/lib/markalar";
 import { yayinAni } from "@/lib/masa";
 import { paylasimlariGetir } from "@/lib/paylasimlar";
-import { PLATFORM_ADI } from "@/lib/platformlar/tipler";
+import { PLATFORM_ADI, PLATFORMDA } from "@/lib/platformlar/tipler";
 import { uygulamaDurumlari } from "@/lib/uygulamalar";
 import { yoneticiGerekli } from "@/lib/yonetici";
 import { okunakliZaman } from "@/lib/zaman";
@@ -136,7 +136,7 @@ export default async function HesapSayfasi({ params }: { params: Promise<{ id: s
           onayTuru="tehlike"
           vazgecYazisi="Hayır, kalsın"
         >
-          Panel bu hesaba artık yayın yapmaz ve sakladığı izni siler. Yayınlanmış videolar {PLATFORM_ADI[h.platform]}&apos;da kalır. Hesabı istediğin zaman yeniden ekleyebilirsin.
+          Panel bu hesaba artık yayın yapmaz ve sakladığı izni siler. Yayınlanmış videolar {PLATFORMDA[h.platform]} kalır. Hesabı istediğin zaman yeniden ekleyebilirsin.
         </EylemPenceresi>
       </div>
     </>

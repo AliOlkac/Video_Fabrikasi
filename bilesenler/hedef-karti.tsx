@@ -5,7 +5,7 @@ import type { Video } from "@/lib/db/sema";
 import { tamMetin } from "@/lib/metin";
 import type { HedefTam } from "@/lib/paylasimlar";
 import { TIKTOK_GIZLILIKLERI, YOUTUBE_GIZLILIKLERI, YOUTUBE_KATEGORILERI } from "@/lib/platformlar/secenekler";
-import { PLATFORM_ADI } from "@/lib/platformlar/tipler";
+import { PLATFORMDA } from "@/lib/platformlar/tipler";
 import { yayinBicimi } from "@/lib/platformlar/video-kurallari";
 import { gecenSure, okunakliZaman } from "@/lib/zaman";
 import { dugmeSinifi } from "./dugme";
@@ -21,7 +21,6 @@ type Ozellik = { hedef: HedefTam; video: Video; paylasimId: string; dilim: strin
 
 /** Bir hesabın bu paylaşımdaki durumu ve o durumda yapılabilecekler. */
 export function HedefKarti({ hedef: h, video, paylasimId, dilim, simdi, metinAcik }: Ozellik) {
-  const yer = PLATFORM_ADI[h.platform];
   const ist = h.istatistik;
   return (
     <li id={h.id} className="p-5 target:bg-kehribar-zemin sm:p-6">
@@ -50,7 +49,7 @@ export function HedefKarti({ hedef: h, video, paylasimId, dilim, simdi, metinAci
           {h.baglanti && (
             <a href={h.baglanti} target="_blank" rel="noreferrer" className={dugmeSinifi("cerceve", true)}>
               <ExternalLink aria-hidden className="size-[18px]" />
-              {yer}&apos;da aç
+              {PLATFORMDA[h.platform]} aç
             </a>
           )}
           {ist && (
@@ -109,7 +108,7 @@ export function HedefKarti({ hedef: h, video, paylasimId, dilim, simdi, metinAci
       {h.durum === "belirsiz" && (
         <div className="mt-3.5">
           <p className="max-w-[62ch] font-semibold">{h.hata ?? "Videonun çıkıp çıkmadığı öğrenilemedi."}</p>
-          <p className="mt-1 text-kucuk text-ikincil">Aynı video iki kez çıkmasın diye kendiliğinden yeniden denenmedi. {yer}&apos;da hesabına bakıp seç:</p>
+          <p className="mt-1 text-kucuk text-ikincil">Aynı video iki kez çıkmasın diye kendiliğinden yeniden denenmedi. {PLATFORMDA[h.platform]} hesabına bakıp seç:</p>
           <div className="mt-4 flex flex-wrap items-start gap-2.5">
             <EylemFormu eylem={paylastim} gizli={{ hedef: h.id }}>
               <GonderDugmesi kucuk>Video orada, yayınlandı</GonderDugmesi>
@@ -164,7 +163,7 @@ function VazgecDugmesi({ hedef: h }: { hedef: HedefTam }) {
       dugme="Bu hesaptan vazgeç"
       dugmeTuru="yumusak"
       dugmeKucuk
-      baslik={`${PLATFORM_ADI[h.platform]}'da yayınlanmasın mı?`}
+      baslik={`${PLATFORMDA[h.platform]} yayınlanmasın mı?`}
       eylem={vazgec}
       gizli={{ hedef: h.id }}
       onayYazisi="Evet, vazgeç"

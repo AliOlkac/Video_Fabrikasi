@@ -240,7 +240,7 @@ export async function metaAdaylari(uygulama: Uygulama, jeton: string, bilgi: Jet
         resimUrl: yazi(nesne(nesne(sayfa.picture).data).url),
         erisim: sayfaJetonu,
         ...ortak,
-        bilgi: { baglanti: yazi(sayfa.link) },
+        bilgi: { baglanti: yazi(sayfa.link), instagram: yazi(ig.id) },
       });
     }
   }

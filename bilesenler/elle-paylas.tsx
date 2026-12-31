@@ -3,7 +3,7 @@
 import { Download, ExternalLink, LoaderCircle, Share2, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
 import { paylastim } from "@/app/(panel)/paylasimlar/eylemler";
-import { PLATFORM_ADI, type Platform } from "@/lib/platformlar/tipler";
+import { PLATFORM_ADI, PLATFORMDA, type Platform } from "@/lib/platformlar/tipler";
 import { Dugme, dugmeSinifi } from "./dugme";
 import { EylemFormu, GonderDugmesi } from "./eylem-formu";
 import { Kopyala } from "./kopyala";
@@ -49,7 +49,7 @@ export function EllePaylas(p: Ozellik) {
           <Kopyala metin={p.metin} ad={p.baslik ? "Açıklamayı kopyala" : "Metni kopyala"} />
         </div>
       </Adim>
-      <Adim no={no++} baslik={`${yer}'da paylaş`}>
+      <Adim no={no++} baslik={`${PLATFORMDA[p.platform]} paylaş`}>
         {p.yapayZeka && (
           <p className="mb-3 flex gap-2.5">
             <Sparkles aria-hidden className="mt-0.5 size-5 shrink-0 text-mavi" />
@@ -61,7 +61,7 @@ export function EllePaylas(p: Ozellik) {
         {!p.gelenKutusu && (
           <a href={ACILIS[p.platform]} target="_blank" rel="noreferrer" className={dugmeSinifi("cerceve", true)}>
             <ExternalLink aria-hidden className="size-[18px]" />
-            {yer}&apos;u aç
+            {yer} uygulamasını aç
           </a>
         )}
         <EylemFormu eylem={paylastim} gizli={{ hedef: p.hedefId }} className="mt-4">

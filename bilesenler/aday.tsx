@@ -14,6 +14,8 @@ export type GorunenAday = {
   /** Panelde zaten var */
   ekli: boolean;
   marka: string;
+  /** Yeni marka açılacaksa önerilen ad */
+  yeniMarkaAdi: string;
 };
 
 export function BuyukAday({ aday: a }: { aday: GorunenAday }) {
@@ -59,7 +61,7 @@ export function AdaySatiri({ aday: a, markalar, secilebilir, secili }: { aday: G
         {a.ekli && <Hap ton="yesil">Zaten ekli</Hap>}
         {isaretli && (
           <div className="w-full sm:w-[260px]">
-            <MarkaSecimi id={`marka-${a.anahtar}`} markalar={markalar} varsayilan={a.marka} oneri={a.ad} ek={a.anahtar} etiket={`${a.ad} hesabının markası`} />
+            <MarkaSecimi id={`marka-${a.anahtar}`} markalar={markalar} varsayilan={a.marka} oneri={a.yeniMarkaAdi} ek={a.anahtar} etiket={`${a.ad} hesabının markası`} />
           </div>
         )}
       </div>

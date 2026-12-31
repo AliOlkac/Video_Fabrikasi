@@ -333,7 +333,8 @@ export async function paylasimOlustur(y: YeniPaylasim, kim: Kim): Promise<Sonuc>
       id,
       videoId: video.id,
       markaId: hesaplar.find((h) => h.markaId)?.markaId ?? video.markaId,
-      ad: (y.ad?.trim() || video.ad).slice(0, 120),
+      // Dosya adından ("aslan_son_v2") önce, varsa YouTube başlığı daha anlaşılır.
+      ad: (y.ad?.trim() || y.hedefler.find((h) => h.baslik?.trim())?.baslik?.trim() || video.ad).slice(0, 120),
       durum: y.taslak ? "taslak" : kuralsiz ? "onaylandi" : "onay_bekliyor",
       zaman,
       claudeNotu: y.claudeNotu?.trim().slice(0, 1000) || null,

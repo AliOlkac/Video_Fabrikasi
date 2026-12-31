@@ -110,8 +110,7 @@ export async function paylasimKaydet(form: FormData): Promise<EylemSonucu> {
         p = eski;
       }
     } else {
-      const ad = y.hedefler.find((h) => h.baslik.trim())?.baslik.trim();
-      p = (await paylasimOlustur({ videoId: y.videoId, ad, zaman, hedefler: y.hedefler, taslak: is === "taslak", tekrarIzni: y.tekrarIzni }, YONETICI)).paylasim;
+      p = (await paylasimOlustur({ videoId: y.videoId, zaman, hedefler: y.hedefler, taslak: is === "taslak", tekrarIzni: y.tekrarIzni }, YONETICI)).paylasim;
     }
 
     const git = `/paylasimlar/${p.id}`;

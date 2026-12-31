@@ -53,6 +53,14 @@ describe("onay", () => {
     expect(baslat).not.toHaveBeenCalled();
   });
 
+  it("paylaşımın adı: verilen ad, yoksa ilk başlık, o da yoksa videonun adı", async () => {
+    const video = await videoKoy(dunya);
+    const ad = async (s: Parameters<typeof hazirla>[0]) => (await hazirla({ videoId: video.id, tekrarIzni: true, ...s })).ad;
+    expect(await ad({ ad: " Aslan ", hedefler: [yt()] })).toBe("Aslan");
+    expect(await ad({ ad: " ", hedefler: [fb(), yt({ baslik: " Küçük aslan " })] })).toBe("Küçük aslan");
+    expect(await ad({ hedefler: [fb()] })).toBe(video.ad);
+  });
+
   it("yönetici yalnızca gördüğü sürümü onaylayabilir", async () => {
     const p = await hazirla();
     const { paylasim: yeni } = await P.paylasimGuncelle(p.id, 1, { hedefler: [yt({ baslik: "Gizlice değişti" })] }, CLAUDE);

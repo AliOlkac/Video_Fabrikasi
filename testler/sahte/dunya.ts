@@ -41,12 +41,18 @@ type Kapsayici = { id: string; hesap: string; alanlar: Json; veri: Buffer; kalan
 export type InstagramGonderisi = { id: string; hesap: string; metin: string; zaman: string; kapsayici: Kapsayici };
 type FacebookVideosu = { id: string; sayfa: string; tur: "reels" | "video"; veri: Buffer; boyut: number; metin: string; durum: string; yayinSayisi: number; alanlar: Json };
 
-const UYGULAMA = { google: ["google-kimlik", "google-sir"], tiktok: ["tiktok-kimlik", "tiktok-sir"], meta: ["111222333", "meta-sir"] } as const;
+const UYGULAMA = {
+  google: ["123456-deneme.apps.googleusercontent.com", "google-sir-google-sir-google-sir"],
+  tiktok: ["awdenemekimlik12", "denemesirdenemesirdenemesir1234"],
+  meta: ["111222333444", "0123456789abcdef0123456789abcdef"],
+} as const;
 export const SAHTE_UYGULAMA = UYGULAMA;
 
 export class SahteDunya {
   private sunucu!: Server;
   kok = "";
+  /** Depodaki dosyaların herkese açık adresi bununla başlar; boşsa bu sunucunun kendisi. */
+  depoAdresi = "";
   ihlaller: string[] = [];
   gunluk: string[] = [];
   private arizalar: Ariza[] = [];
@@ -162,7 +168,11 @@ export class SahteDunya {
   /** Depoya doğrudan dosya koyar ve herkese açık adresini verir. */
   dosyaKoy(yol: string, veri: Buffer, tur = "video/mp4"): string {
     this.depo.set(yol, { veri, tur });
-    return `${this.kok}/dosya/${yol}`;
+    return this.dosyaAdresi(yol);
+  }
+
+  private dosyaAdresi(yol = ""): string {
+    return `${this.depoAdresi || `${this.kok}/dosya`}/${yol}`;
   }
 
   private async karsila(i: Istek, res: ServerResponse): Promise<void> {
@@ -225,8 +235,8 @@ export class SahteDunya {
     const kayit = (yol: string) => {
       const d = this.depo.get(yol)!;
       return {
-        url: `${this.kok}/dosya/${yol}`,
-        downloadUrl: `${this.kok}/dosya/${yol}?download=1`,
+        url: this.dosyaAdresi(yol),
+        downloadUrl: `${this.dosyaAdresi(yol)}?download=1`,
         pathname: yol,
         size: d.veri.byteLength,
         contentType: d.tur,
@@ -243,12 +253,12 @@ export class SahteDunya {
     }
     if (i.yol === "/delete") {
       if (!yetkili) return hata(403, "forbidden");
-      for (const x of (i.json.urls as string[]) ?? []) this.depo.delete(x.replace(`${this.kok}/dosya/`, ""));
+      for (const x of (i.json.urls as string[]) ?? []) this.depo.delete(x.replace(this.dosyaAdresi(), ""));
       return ok(null);
     }
     if (i.yontem === "GET") {
       if (!yetkili) return hata(403, "forbidden");
-      const yol = (i.sorgu.get("url") ?? "").replace(`${this.kok}/dosya/`, "");
+      const yol = (i.sorgu.get("url") ?? "").replace(this.dosyaAdresi(), "");
       return this.depo.has(yol) ? ok(kayit(yol)) : hata(404, "not_found");
     }
     const yol = i.sorgu.get("pathname") ?? "";
@@ -354,7 +364,7 @@ export class SahteDunya {
         veri: {
           items: this.youtube.kanallar.map((k) => ({
             id: k.id,
-            snippet: { title: k.ad, customUrl: k.kullanici, thumbnails: { default: { url: `${this.kok}/dosya/avatar.png` } } },
+            snippet: { title: k.ad, customUrl: k.kullanici, thumbnails: { default: { url: this.dosyaAdresi("avatar.png") } } },
             contentDetails: { relatedPlaylists: { uploads: `UU_${k.id}` } },
             status: { longUploadsStatus: "allowed" },
           })),
@@ -453,7 +463,7 @@ export class SahteDunya {
       };
     }
     if (!this.tiktok.gecerliJetonlar.has((i.basliklar.authorization ?? "").replace("Bearer ", ""))) return hata(401, "access_token_invalid");
-    if (i.yol === "/v2/user/info/") return ok({ user: { open_id: "tt_open_1", display_name: "Deneme TikTok", avatar_url: `${this.kok}/dosya/avatar.png` } });
+    if (i.yol === "/v2/user/info/") return ok({ user: { open_id: "tt_open_1", display_name: "Deneme TikTok", avatar_url: this.dosyaAdresi("avatar.png") } });
     if (i.yol === "/v2/post/publish/creator_info/query/") {
       return ok({ privacy_level_options: ["PUBLIC_TO_EVERYONE", "SELF_ONLY"], max_video_post_duration_sec: 600, comment_disabled: false, duet_disabled: false, stitch_disabled: true });
     }
@@ -559,8 +569,8 @@ export class SahteDunya {
               access_token: s.jeton,
               tasks: s.yetkiler,
               link: `https://www.facebook.com/${s.id}`,
-              picture: { data: { url: `${this.kok}/dosya/avatar.png` } },
-              ...(ig ? { instagram_business_account: { id: ig.id, username: ig.kullanici, name: ig.ad, profile_picture_url: `${this.kok}/dosya/avatar.png` } } : {}),
+              picture: { data: { url: this.dosyaAdresi("avatar.png") } },
+              ...(ig ? { instagram_business_account: { id: ig.id, username: ig.kullanici, name: ig.ad, profile_picture_url: this.dosyaAdresi("avatar.png") } } : {}),
             };
           }),
         },
@@ -601,7 +611,7 @@ export class SahteDunya {
           aciklama: "",
         };
         if (adres) {
-          const d = this.depo.get(adres.replace(`${this.kok}/dosya/`, ""));
+          const d = this.depo.get(adres.replace(this.dosyaAdresi(), ""));
           if (d && this.meta.adrestenCeker) k.veri = d.veri;
           else {
             k.durum = "ERROR";
@@ -645,7 +655,7 @@ export class SahteDunya {
     }
     const sayfa = this.meta.sayfalar.find((x) => x.id === kimlik);
     if (sayfa) {
-      if (!kenar) return { durum: 200, veri: { id: sayfa.id, name: sayfa.ad, picture: { data: { url: `${this.kok}/dosya/avatar.png` } } } };
+      if (!kenar) return { durum: 200, veri: { id: sayfa.id, name: sayfa.ad, picture: { data: { url: this.dosyaAdresi("avatar.png") } } } };
       if (kenar === "video_reels") {
         if (jeton !== sayfa.jeton) this.ihlaller.push("Facebook: sayfa jetonu yerine başka jeton kullanıldı");
         if (i.alan("upload_phase") === "start") {

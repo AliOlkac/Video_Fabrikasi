@@ -33,6 +33,9 @@ export const PLATFORM_ADI: Record<Platform, string> = {
   facebook: "Facebook",
 };
 
+/** Cümle içinde: "TikTok'ta yayınlandı" */
+export const PLATFORMDA: Record<Platform, string> = { youtube: "YouTube'da", tiktok: "TikTok'ta", instagram: "Instagram'da", facebook: "Facebook'ta" };
+
 export const UYGULAMA_ADI: Record<UygulamaPlatformu, string> = {
   youtube: "YouTube",
   tiktok: "TikTok",

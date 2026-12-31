@@ -116,6 +116,8 @@ describe("Meta", () => {
       ["instagram", "@deneme", "EAAtest"],
       ["instagram", "@ikinci", "EAAtest"],
     ]);
+    // Hesap seçiminde sayfa ile Instagram'ı aynı markada önermek buna dayanır.
+    expect(adaylar[0]!.bilgi.instagram).toBe(adaylar[1]!.hariciKimlik);
     expect(dunya.ihlaller).toEqual([]);
   });
 
