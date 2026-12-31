@@ -1,0 +1,45 @@
+{
+  "name": "video-fabrikasi",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Videoları YouTube, TikTok, Instagram ve Facebook'ta yayınlayan, Claude'un MCP ile kullanabildiği yönetim paneli",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint",
+    "tipler": "next typegen && tsc --noEmit",
+    "test": "vitest run"
+  },
+  "engines": {
+    "node": "24.x"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "^2.6.0",
+    "@vercel/blob": "^3.0.1",
+    "@vercel/functions": "^4.0.10",
+    "drizzle-orm": "^0.45.4",
+    "lucide-react": "^1.98.0",
+    "mcp-handler": "^2.6.0",
+    "next": "^16.5.3",
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "server-only": "^0.0.1",
+    "workflow": "^5.13.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "^2.6.0",
+    "@tailwindcss/turbopack": "^4.3.5",
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "eslint": "^10.17.0",
+    "eslint-config-next": "^16.5.3",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

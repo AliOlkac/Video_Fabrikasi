@@ -1,0 +1,30 @@
+# bağımlılıklar
+/node_modules
+
+# next.js
+/.next/
+/out/
+/build
+next-env.d.ts
+*.tsbuildinfo
+
+# workflow sdk (yerel çalışma kayıtları)
+.workflow-data/
+
+# ortam değişkenleri: gerçek değerler asla depoya girmez
+.env*
+!.env.example
+
+# vercel
+.vercel
+
+# test çıktıları
+/coverage
+/test-results
+/playwright-report
+
+# diğer
+.DS_Store
+*.pem
+npm-debug.log*
+/.swc

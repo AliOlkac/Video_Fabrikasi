@@ -1,0 +1,5 @@
+node_modules
+.next
+app/.well-known/workflow
+package-lock.json
+AGENTS.md
