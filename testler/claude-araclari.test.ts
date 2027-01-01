@@ -404,8 +404,68 @@ describe("yayın sonrası", () => {
     const id = await yayinlanmis("hata", { hata: "YouTube günlük sınırı doldu." });
     expect(await basarili("panel_durumu")).toMatch(/DİKKAT İSTEYEN[\s\S]*günlük sınırı doldu/);
     expect(await basarili("paylasim_durumu", { paylasim: id })).toMatch(/Yayınlanamadı[\s\S]*Neden: YouTube günlük sınırı doldu/);
-    expect(await basarili("yeniden_dene", { paylasim: id })).toMatch(/1 hesap yeniden deneniyor/);
+    expect(await basarili("yeniden_dene", { paylasim: id })).toMatch(/Yeniden deneniyor: YouTube/);
     expect(baslat).toHaveBeenCalledTimes(1);
+  });
+
+  it("bir hesabın engeli diğerini durdurmaz; hangisinin başladığı, hangisinin neden başlamadığı söylenir", async () => {
+    const db = await veritabani();
+    const hazirla = async (reddedilen: Platform) => {
+      const v = await videoKoy(dunya);
+      const id = no(
+        await basarili("paylasim_hazirla", {
+          video: v.id,
+          hedefler: [
+            { hesap: hesap.youtube.id, baslik: "B", aciklama: "a" },
+            { hesap: hesap.instagram.id, aciklama: "a" },
+          ],
+        }),
+        "pay",
+      );
+      const p = await P.paylasimOnayla(id, 1);
+      for (const h of p.hedefler)
+        await db
+          .update(sema.hedefler)
+          .set({ durum: "hata", hata: "x", hataKodu: h.platform === reddedilen ? "reddedildi" : "gecici" })
+          .where(eq(sema.hedefler.id, h.id));
+      baslat.mockClear();
+      return id;
+    };
+    for (const [red, saglam] of [
+      ["instagram", "YouTube"],
+      ["youtube", "Instagram"],
+    ] as const) {
+      const id = await hazirla(red);
+      expect(await basarili("yeniden_dene", { paylasim: id })).toMatch(new RegExp(`Yeniden deneniyor: ${saglam}[\\s\\S]*denenemeyenler:\\n- .*aynı dosya yeniden gönderilmez`));
+      expect(baslat).toHaveBeenCalledTimes(1);
+      baslat.mockClear();
+      await db.update(sema.hedefler).set({ durum: "hata", hataKodu: "reddedildi" }).where(eq(sema.hedefler.paylasimId, id));
+      expect(await hatali("yeniden_dene", { paylasim: id })).toMatch(/Hiçbir hesap yeniden denenemedi[\s\S]*YouTube[\s\S]*Instagram/);
+      expect(baslat).not.toHaveBeenCalled();
+    }
+  });
+
+  it("videonun yayınlanamadığı ya da yöneticiyi beklediği hesap 'sırada' sayılmaz", async () => {
+    await yayinlanmis("hata", { hata: "x" });
+    expect(await basarili("videolari_listele")).toMatch(/1 hesapta yayınlanamadı/);
+    const db = await veritabani();
+    await db.update(sema.hedefler).set({ durum: "elle_bekliyor" });
+    expect(await basarili("videolari_listele")).toMatch(/1 hesapta yöneticinin elle paylaşmasını/);
+    await db.update(sema.hedefler).set({ durum: "bekliyor" });
+    expect(await basarili("videolari_listele")).toMatch(/1 hesapta sırada/);
+    await db.update(sema.hedefler).set({ durum: "iptal" });
+    expect(await basarili("videolari_listele")).toMatch(/henüz paylaşılmadı/);
+  });
+
+  it("okunamayan izlenmeye sıfır demez, sayıları hesabın bugünkü markasına yazar", async () => {
+    await yayinlanmis("yayinda", { istatistik: { begeni: 120, yorum: 4 }, istatistikZamani: new Date() });
+    const s = await basarili("istatistikler");
+    expect(s).toMatch(/\| 1 \| - \| 120 \| 4/);
+    expect(s).toMatch(/1 yayının sayılarından en az biri bilinmiyor.*sıfır demek değildir/);
+    const diger = await markaEkle({ ad: "Diğer" });
+    await (await veritabani()).update(sema.hesaplar).set({ markaId: diger.id }).where(eq(sema.hesaplar.id, hesap.youtube.id));
+    expect(await basarili("istatistikler", { marka: "Diğer" })).toMatch(/1 yayın/);
+    expect(await basarili("istatistikler", { marka: "Kıvılcım" })).toMatch(/yayınlanmış video yok/);
   });
 
   it("çıkıp çıkmadığı belli olmayanı Claude yeniden deneyemez", async () => {
@@ -452,7 +512,7 @@ describe("yayın sonrası", () => {
     await yayinlanmis("yayinda", { baslik: "Bugünkü", istatistik: { izlenme: 9 }, istatistikZamani: new Date() });
     const kasim = await basarili("istatistikler", { baslangic: "2026-11-01", bitis: "2026-11-30" });
     expect(kasim).toMatch(/350 yayın/);
-    expect(kasim).toMatch(/Deneme youtube \| 350 \| 61\.425 \| 0 \| 0/);
+    expect(kasim).toMatch(/Deneme youtube \| 350 \| 61\.425 \| - \| -/);
     expect(kasim).toMatch(/350 yayından ilk 40/);
     expect(kasim).toMatch(/Sayılar en son 30 Kasım/);
     expect(kasim).not.toMatch(/Bugünkü/);

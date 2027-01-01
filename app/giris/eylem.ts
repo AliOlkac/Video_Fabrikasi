@@ -2,7 +2,7 @@
 
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { guvenliYol, istekAdresi, panelAdresi } from "@/lib/adres";
+import { guvenliYol, istekAdresi, istemciAgi, panelAdresi } from "@/lib/adres";
 import { alan, type EylemSonucu } from "@/lib/eylem";
 import { izinVarMi, sayacDegeri, sayaciSil } from "@/lib/guvenlik/sayac";
 import { OTURUM_CEREZI, oturumUret, sifreDogruMu } from "@/lib/guvenlik/oturum";
@@ -14,8 +14,7 @@ const HEPSI = "giris:hepsi";
 
 export async function girisYap(form: FormData): Promise<EylemSonucu> {
   try {
-    const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() ?? "bilinmiyor";
-    const anahtar = `giris:${ozet(ip)}`;
+    const anahtar = `giris:${ozet(istemciAgi(await headers()))}`;
     // Çok yerden birden deneniyorsa herkesin hakkı azalır ama kapı kapanmaz: yabancılar sahibini dışarıda tutamasın.
     const hak = (await sayacDegeri(HEPSI)) >= 300 ? 3 : 10;
     if (!(await izinVarMi(anahtar, hak, SURE_SN))) {

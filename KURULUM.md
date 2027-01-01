@@ -45,7 +45,7 @@ Vercel'de **Settings > Environment Variables** sayfasını aç ve şu ikisini ek
 
 | Ad              | Değer                                                                                                         |
 | --------------- | ------------------------------------------------------------------------------------------------------------- |
-| `PANEL_SIFRESI` | Panele girerken yazacağın şifre. En az 10 karakter.                                                           |
+| `PANEL_SIFRESI` | Panele girerken yazacağın şifre. En az 10 karakter; adın, doğum yılın gibi tahmin edilebilir bir şey olmasın. |
 | `GIZLI_ANAHTAR` | En az 32 karakterlik rastgele bir metin. Panelin açılış sayfasındaki **Benim için üret** düğmesi hazır verir. |
 
 `GIZLI_ANAHTAR` hesaplarının izinlerini şifreler. **Şifre yöneticine kaydet ve bir daha değiştirme.** Değişirse panel izinleri açamaz: platform bilgilerini yeniden girmen ve YouTube, Instagram, Facebook hesaplarını yeniden bağlaman gerekir. Videoların ve paylaşımların durur.

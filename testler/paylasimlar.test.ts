@@ -296,3 +296,61 @@ describe("kontrol turu", () => {
     expect(baslat).not.toHaveBeenCalled();
   });
 });
+
+describe("yarısı yayınlanmış paylaşım", () => {
+  const koy = async (id: string, a: Partial<typeof sema.hedefler.$inferInsert>) => void (await (await veritabani()).update(sema.hedefler).set(a).where(eq(sema.hedefler.id, id)));
+  /** YouTube çıktı, Facebook hata aldı, Claude düzeltti: paylaşım onay bekliyor. */
+  async function yarim() {
+    const o = await P.paylasimOnayla((await hazirla({ hedefler: [yt(), fb()] })).id, 1);
+    const [a, b] = ["youtube", "facebook"].map((x) => o.hedefler.find((h) => h.platform === x)!) as [(typeof o.hedefler)[0], (typeof o.hedefler)[0]];
+    await koy(a.id, { durum: "yayinda", bitti: new Date() });
+    await koy(b.id, { durum: "hata", hata: "Olmadı" });
+    const p = (await P.paylasimGuncelle(o.id, o.surum, { hedefler: [fb({ aciklama: "Yeni" })] }, CLAUDE)).paylasim;
+    expect(p.durum).toBe("onay_bekliyor");
+    return { p, b };
+  }
+  const gorunum = async (g: "bekleyen" | "gecmis") => (await P.paylasimlariGetir({ gorunum: g })).length;
+
+  it.each(["iptal", "vazgeç", "çıkar"])("kalan hesap durdurulunca (%s) karar bekleyenlerden çıkar, geçmişe iner", async (yol) => {
+    const { p, b } = await yarim();
+    const s =
+      yol === "iptal"
+        ? await P.paylasimIptal(p.id, BEN, p.surum)
+        : yol === "vazgeç"
+          ? await P.hedeftenVazgec(b.id)
+          : (await P.paylasimGuncelle(p.id, p.surum, { cikar: [hesap.facebook.id] }, CLAUDE)).paylasim;
+    expect(s).toMatchObject({ durum: "onaylandi", genel: "yayinda" });
+    expect([await gorunum("bekleyen"), await gorunum("gecmis")]).toEqual([0, 1]);
+  });
+
+  it("onay beklerken bütün hesaplardan vazgeçilirse iptal olur", async () => {
+    const p = await hazirla();
+    expect((await P.hedeftenVazgec(p.hedefler[0]!.id)).durum).toBe("iptal");
+    expect(await gorunum("bekleyen")).toBe(0);
+  });
+});
+
+describe("listeleme", () => {
+  it("aynı saate planlananlar sayfalar arasında kaybolmaz, iki kez gelmez", async () => {
+    const video = await videoKoy(dunya);
+    const db = await veritabani();
+    const zaman = new Date(Date.now() + 24 * SAAT);
+    await db
+      .insert(sema.paylasimlar)
+      .values(Array.from({ length: 70 }, (_, i) => ({ id: `pay_s${i}`, videoId: video.id, ad: `${i}`, zaman, durum: "onaylandi" as const, olusturan: "claude" as const })));
+    const g: string[] = [];
+    for (let atla = 0; atla < 70; atla += 25) g.push(...(await P.paylasimlariGetir({ sinir: 25, atla })).map((p) => p.id));
+    expect([g.length, new Set(g).size]).toEqual([70, 70]);
+  });
+
+  it("marka süzgeci hesabın bugünkü markasına bakar", async () => {
+    const diger = await markaEkle({ ad: "Diğer" });
+    const p = await hazirla({ hedefler: [yt(), fb()] });
+    const db = await veritabani();
+    await db.update(sema.hesaplar).set({ markaId: diger.id }).where(eq(sema.hesaplar.id, hesap.facebook.id));
+    const tek = await hazirla();
+    const idler = async (m: string) => (await P.paylasimlariGetir({ markaId: m })).map((x) => x.id).sort();
+    expect(await idler(marka.id)).toEqual([p.id, tek.id].sort());
+    expect(await idler(diger.id)).toEqual([p.id]);
+  });
+});

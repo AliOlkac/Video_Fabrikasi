@@ -9,7 +9,7 @@ import type { UygulamaDurumu } from "@/lib/uygulamalar";
 import { cumledeZaman, gecenSure, gunBasi, okunakliZamanda, saatte, sureMetni } from "@/lib/zaman";
 
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
-const { guvenliYol, kaliciAdres } = await import("@/lib/adres");
+const { guvenliYol, istemciAgi, kaliciAdres } = await import("@/lib/adres");
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -57,7 +57,30 @@ describe("saatin cümle içinde yazılışı", () => {
 describe("adresler", () => {
   it("girişten sonra yalnızca panelin içine dönülür", () => {
     expect(guvenliYol("/videolar?ara=x")).toBe("/videolar?ara=x");
-    for (const y of ["//kotu.example", "/\\kotu.example", "https://kotu.example", "/a\nb", "", null, undefined, 5, "/\t/kotu.example"]) expect(guvenliYol(y), String(y)).toBe("/");
+    for (const y of [
+      "//kotu.example",
+      "/\\kotu.example",
+      "https://kotu.example",
+      "/a\nb",
+      "",
+      null,
+      undefined,
+      5,
+      "/\t/kotu.example",
+      "/.//kotu.example/giris",
+      "/x/..//kotu.example",
+      "/./\\kotu.example",
+      "/%2e//kotu.example",
+    ]) {
+      expect(guvenliYol(y), String(y)).toBe("/");
+    }
+  });
+
+  it("deneme sayacı IPv6'da aynı ağı tek kişi sayar", () => {
+    const ag = (ip?: string) => istemciAgi(new Headers(ip ? { "x-forwarded-for": ip } : {}));
+    expect(["1.2.3.4", "1.2.3.4, 10.0.0.1", "::ffff:1.2.3.4"].map(ag)).toEqual(Array(3).fill("1.2.3.4"));
+    expect(["2001:db8:1:2::1", "2001:0DB8:1:2:ffff:1:2:3", "2001:db8:1:2:a::"].map(ag)).toEqual(Array(3).fill("2001:db8:1:2"));
+    expect([ag("2001:db8::1"), ag("2001:db8:1:3::1"), ag("::1"), ag()]).toEqual(["2001:db8:0:0", "2001:db8:1:3", "0:0:0:0", "bilinmiyor"]);
   });
 
   it("kalıcı adres", () => {

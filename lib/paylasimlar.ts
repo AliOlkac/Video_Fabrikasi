@@ -10,7 +10,7 @@ import { markalariGetir } from "./markalar";
 import { metinSorunlari, metniDuzenle } from "./metin";
 import { olayYaz, type Kim } from "./olay";
 import { onayGerekirMi, yoneticiDurdurmus } from "./onay-kurali";
-import { EN_COK_GECIKME_MS, genelDurum, REDDEDILDI, type GenelDurum } from "./paylasim-durumu";
+import { bastanAdim, EN_COK_GECIKME_MS, genelDurum, izVar, REDDEDILDI, type GenelDurum } from "./paylasim-durumu";
 import { yayinIzniEksik } from "./platformlar/meta";
 import { TIKTOK_GIZLILIKLERI, YOUTUBE_GIZLILIKLERI, YOUTUBE_KATEGORILERI } from "./platformlar/secenekler";
 import { PLATFORM_ADI, PLATFORMLAR, type HedefAyarlari } from "./platformlar/tipler";
@@ -129,7 +129,12 @@ export async function paylasimlariGetir(s: Suzgec): Promise<PaylasimTam[]> {
       : undefined,
     gorunum === "gecmis" ? and(eq(p.durum, "onaylandi"), sql`not ${HEDEFI_VAR(["bekliyor", "yayinlaniyor"])}`) : undefined,
     s.durumlar ? inArray(p.durum, s.durumlar) : undefined,
-    s.markaId ? eq(p.markaId, s.markaId) : undefined,
+    // Hesap sonradan başka markaya bağlanmış olabilir: paylaşım, hesaplarının bugünkü markasında görünür.
+    s.markaId
+      ? sql`case when exists (select 1 from hedefler h where h.paylasim_id = ${p.id})
+          then exists (select 1 from hedefler h join hesaplar x on x.id = h.hesap_id where h.paylasim_id = ${p.id} and x.marka_id = ${s.markaId})
+          else ${p.markaId} = ${s.markaId} end`
+      : undefined,
     s.videoId ? eq(p.videoId, s.videoId) : undefined,
     s.hesapId ? sql`exists (select 1 from hedefler h where h.paylasim_id = ${p.id} and h.hesap_id = ${s.hesapId})` : undefined,
     s.bas ? gte(YER, s.bas) : undefined,
@@ -144,6 +149,8 @@ export async function paylasimlariGetir(s: Suzgec): Promise<PaylasimTam[]> {
       // Onay bekleyenler taslak ve düzeltmelerden önce gelir.
       ...(gorunum === "bekleyen" ? [sql`case ${p.durum} when 'onay_bekliyor' then 0 when 'duzeltme' then 1 else 2 end`] : []),
       ileri ? asc(YER) : desc(YER),
+      // Aynı saate planlananlar sayfalar arasında yer değiştirmesin.
+      ileri ? asc(p.id) : desc(p.id),
     )
     .limit(s.sinir ?? 50)
     .offset(s.atla ?? 0);
@@ -247,7 +254,17 @@ function zamaniDenetle(zaman: Date | null): void {
 }
 
 /** Vazgeçilmiş ama videosu platforma gitmiş hedef: video orada olabilir. */
-const IZ_BIRAKMIS = sql`(${sema.hedefler.durum} = 'iptal' and ${sema.hedefler.adim} ->> 'gitti' = 'true')`;
+const IZ_BIRAKMIS = sql`(${sema.hedefler.durum} = 'iptal' and 'true' in (${sema.hedefler.adim} ->> 'gitti', ${sema.hedefler.adim} ->> 'tekrar'))`;
+
+const GONDERILMISTI = "bu video daha önce gönderildi, yayınlanmış olabilir";
+
+const hesapBasi = (h: Pick<HesapGorunum, "platform" | "ad">) => `${PLATFORM_ADI[h.platform]} (${h.ad}): `;
+
+/** Aynı video aynı hesaba ikinci kez gidecek: izin verildiyse uyarı, verilmediyse engel. */
+function tekrarYaz(d: Denetim, cumle: string, tekrarIzni: boolean | undefined, kim: Kim): void {
+  if (tekrarIzni) d.uyarilar.push(cumle);
+  else d.hatalar.push(kim.kim === "claude" ? `${cumle} Kullanıcı ikinci kez yayınlamayı açıkça istediyse tekrar_izni: true ver.` : cumle);
+}
 
 /** Aynı videonun aynı hesaptaki diğer kaydı için tek cümle; hem Claude hem yönetici bunu görür. */
 function oncekiCumlesi(o: { hedef: HedefDurumu; bitti: Date | null }, dilim: string): string {
@@ -258,7 +275,7 @@ function oncekiCumlesi(o: { hedef: HedefDurumu; bitti: Date | null }, dilim: str
       return "bu video TikTok gelen kutusunda paylaşılmayı bekliyor";
     case "belirsiz":
     case "iptal":
-      return "bu video daha önce gönderildi, yayınlanmış olabilir";
+      return GONDERILMISTI;
     default:
       return "bu video için bekleyen bir paylaşım zaten var";
   }
@@ -288,9 +305,11 @@ export async function oncekiYayinlar(paylasimlar: PaylasimTam[], dilim: string):
     )
     .limit(500);
   for (const x of hepsi) {
+    // Bu hesaptan vazgeçilmiş, sonra aynı paylaşıma yeniden eklenmiş.
+    if (izVar(x.h.adim)) sonuc.set(x.p.id, [...(sonuc.get(x.p.id) ?? []), `${hesapBasi(x.h.hesap)}${GONDERILMISTI}.`]);
     for (const k of kayitlar) {
       if (k.id === x.p.id || k.videoId !== x.p.videoId || k.hesapId !== x.h.hesapId) continue;
-      sonuc.set(x.p.id, [...(sonuc.get(x.p.id) ?? []), `${PLATFORM_ADI[x.h.platform]} (${x.h.hesap.ad}): ${oncekiCumlesi(k, dilim)}.`]);
+      sonuc.set(x.p.id, [...(sonuc.get(x.p.id) ?? []), `${hesapBasi(x.h.hesap)}${oncekiCumlesi(k, dilim)}.`]);
     }
   }
   return sonuc;
@@ -335,12 +354,10 @@ async function cakismalar(
   const d: Denetim = { hatalar: [], uyarilar: [] };
   for (const o of digerleri) {
     const hesap = y.hesaplar.find((x) => x.id === o.hesapId)!;
-    const bas = `${PLATFORM_ADI[hesap.platform]} (${hesap.ad}): `;
+    const bas = hesapBasi(hesap);
     if (o.videoId === y.videoId) {
       if (y.yeniler && !y.yeniler.has(o.hesapId)) continue;
-      const cumle = `${bas}${oncekiCumlesi(o, dilim)}: "${o.ad}" (${o.id}).`;
-      if (y.tekrarIzni) d.uyarilar.push(cumle);
-      else d.hatalar.push(y.kim.kim === "claude" ? `${cumle} Kullanıcı ikinci kez yayınlamayı açıkça istediyse tekrar_izni: true ver.` : cumle);
+      tekrarYaz(d, `${bas}${oncekiCumlesi(o, dilim)}: "${o.ad}" (${o.id}).`, y.tekrarIzni, y.kim);
     } else {
       d.uyarilar.push(`${bas}aynı saatlerde başka bir paylaşım var: "${o.ad}", ${cumledeZaman(o.zaman!, dilim)}.`);
     }
@@ -499,6 +516,9 @@ export async function paylasimGuncelle(id: string, surum: number, y: PaylasimDeg
 
     const videoId = y.videoId ?? p.videoId;
     if (videoId !== p.videoId && baslamis) throw new IsKurali("Bazı hesaplarda yayınlandığı için video değiştirilemez.");
+    if (videoId !== p.videoId && hedefler.some((h) => izVar(h.adim))) {
+      throw new IsKurali("Video bir hesaba gönderilmiş, orada yayınlanmış olabilir; bu yüzden değiştirilemez. Yeni videoyla yeni bir paylaşım hazırla.");
+    }
     const [video] = await tx.select().from(sema.videolar).where(eq(sema.videolar.id, videoId)).limit(1);
     if (!video) throw new IsKurali(`"${videoId}" numaralı bir video yok.`);
 
@@ -551,19 +571,32 @@ export async function paylasimGuncelle(id: string, surum: number, y: PaylasimDeg
       d.hatalar.push(...c.hatalar);
       d.uyarilar.push(...c.uyarilar);
     }
+    // Vazgeçilmiş bir hesap geri ekleniyor: video orada çıkmış olabilir.
+    for (const x of degisen) {
+      if (x.eski?.durum === "iptal" && izVar(x.eski.adim) && !cikar.has(x.hesap.id)) tekrarYaz(d, `${hesapBasi(x.hesap)}${GONDERILMISTI}.`, y.tekrarIzni, kim);
+    }
     hataVarsaAt(d);
 
     const kalanHesaplar = [...kalan.map((x) => x.hesap), ...(baslamis ? hedefler.filter((h) => !DEGISEBILIR.includes(h.durum)).map((h) => hesaplar.find((x) => x.id === h.hesapId)!) : [])];
     let durum = p.durum;
     let onay: Pick<Paylasim, "onaylandi" | "onaylayan"> = { onaylandi: p.onaylandi, onaylayan: p.onaylayan };
-    if (kim.kim === "claude") {
+    const reddedildi = (h: { hataKodu: string | null } | undefined) => h?.hataKodu === REDDEDILDI && !videoDegisti;
+    if (baslamis && kalan.length === 0) {
+      // Çıkacak bir şey kalmadı; karar bekleyen iş olarak durmaz, geçmişe iner.
+      durum = "onaylandi";
+      onay.onaylandi ??= new Date();
+    } else if (kim.kim === "claude") {
       const gonder = y.gonder ?? p.durum !== "taslak";
       const idler = kalanHesaplar.map((h) => h.id);
       if (!gonder) durum = "taslak";
       // Yöneticinin önündeki ya da geri gönderdiği paylaşım, marka kuralı ne derse desin yine ondan geçer.
-      else if (yoneticide || (await onayGerekirMi(tx, idler)) || (await yoneticiDurdurmus(tx, videoId, idler))) durum = "onay_bekliyor";
+      // Platformun geri çevirdiği dosyanın aynı hesaba yeniden gitmesine de yönetici karar verir.
+      else if (yoneticide || degisen.some((x) => reddedildi(x.eski)) || (await onayGerekirMi(tx, idler)) || (await yoneticiDurdurmus(tx, videoId, idler))) durum = "onay_bekliyor";
       else durum = "onaylandi";
       if (durum === "onaylandi" && !zaman && !y.hemen && (p.durum !== "onaylandi" || y.zaman === null)) throw new IsKurali(HEMEN_MI);
+      if (durum === "onaylandi" && p.durum !== "onaylandi" && !y.hemen && zaman && zaman.getTime() < Date.now() - GECIKME_PAYI_MS) {
+        throw new IsKurali("Planlanan saat geçmiş; böyle gönderirsen hemen yayınlanır. İleri bir saat ver. Kullanıcı hemen yayınlamanı açıkça istediyse hemen: true ver.");
+      }
       onay = durum === "onaylandi" ? { onaylandi: new Date(), onaylayan: "marka_kurali" } : { onaylandi: null, onaylayan: null };
     } else if (y.gonder && p.durum !== "onaylandi") {
       durum = "onay_bekliyor";
@@ -572,8 +605,11 @@ export async function paylasimGuncelle(id: string, surum: number, y: PaylasimDeg
     const simdi = new Date();
     const basladi = durum === "onaylandi" && (zaman ?? onay.onaylandi ?? simdi) <= simdi ? simdi : null;
 
-    if (cikar.size) {
-      await tx.delete(sema.hedefler).where(and(eq(sema.hedefler.paylasimId, id), inArray(sema.hedefler.hesapId, [...cikar])));
+    for (const h of hedefler.filter((h) => cikar.has(h.hesapId))) {
+      const bu = eq(sema.hedefler.id, h.id);
+      // Video bu hesaba daha önce gönderildiyse kaydı silinmez; yoksa aynı video habersiz ikinci kez hazırlanabilir.
+      if (izVar(h.adim)) await tx.update(sema.hedefler).set({ durum: "iptal", asama: null, sonraki: null, guncellendi: simdi }).where(bu);
+      else await tx.delete(sema.hedefler).where(bu);
     }
     for (const x of degisen) {
       if (cikar.has(x.hesap.id)) continue;
@@ -582,14 +618,19 @@ export async function paylasimGuncelle(id: string, surum: number, y: PaylasimDeg
         await tx
           .update(sema.hedefler)
           // İçerik değişti: yarım kalmış yükleme eski metni taşıdığı için baştan başlanır.
-          .set({ ...TEMIZ_HEDEF, ...alanlar, adim: {}, basladi, guncellendi: simdi })
+          .set({ ...TEMIZ_HEDEF, ...alanlar, adim: bastanAdim(x.eski.adim), basladi, guncellendi: simdi })
           .where(eq(sema.hedefler.id, x.eski.id));
       } else {
         await tx.insert(sema.hedefler).values({ id: yeniKimlik("hdf"), paylasimId: id, hesapId: x.hesap.id, platform: x.hesap.platform, basladi, ...alanlar });
       }
     }
     // Yayınlanamamış bir hesap, yalnızca saat ya da video değişince yeniden sıraya girer.
-    const siraya = dokunulmayan.filter((h) => h.durum === "bekliyor" || videoDegisti || y.zaman !== undefined);
+    // Platformun geri çevirdiği dosyayı Claude yalnızca saat değiştirerek yeniden gönderemez.
+    const siraya = dokunulmayan.filter((h) => h.durum === "bekliyor" || videoDegisti || (y.zaman !== undefined && !(kim.kim === "claude" && reddedildi(h))));
+    for (const h of dokunulmayan) {
+      if (kim.kim === "claude" && y.zaman !== undefined && reddedildi(h))
+        d.uyarilar.push(`${hesapBasi(h.hesap)}platform bu videoyu geri çevirdi; yeni saat bu hesap için geçerli değil. Düzeltilmiş videoyla yeni bir paylaşım hazırla.`);
+    }
     if (siraya.length) {
       await tx
         .update(sema.hedefler)
@@ -742,6 +783,16 @@ export async function paylasimGeriGonder(id: string, surum: number, not: string)
   return paylasim;
 }
 
+/**
+ * Yayınlanacak ya da onaylanacak hesap kalmadıysa paylaşım karar bekleyen iş olarak
+ * duramaz: bir yerde çıktıysa geçmişe iner, hiçbir yerde çıkmadıysa iptal olur.
+ */
+function kapanis(p: Paylasim, hedefler: Pick<Hedef, "durum">[]): Partial<Pick<Paylasim, "durum" | "onaylandi" | "yoneticiNotu">> {
+  if (p.durum === "onaylandi" || p.durum === "iptal" || hedefler.some((h) => h.durum === "yayinlaniyor" || DEGISEBILIR.includes(h.durum))) return {};
+  if (hedefler.every((h) => h.durum === "iptal")) return { durum: "iptal" };
+  return { durum: "onaylandi", onaylandi: p.onaylandi ?? new Date(), yoneticiNotu: null };
+}
+
 /** Henüz çıkmamış hedefleri durdurur. Yayınlanmış olanlara dokunmaz. */
 export async function paylasimIptal(id: string, kim: Kim, surum?: number): Promise<PaylasimTam> {
   const db = await veritabani();
@@ -767,7 +818,16 @@ export async function paylasimIptal(id: string, kim: Kim, surum?: number): Promi
     }
     await tx
       .update(sema.paylasimlar)
-      .set({ ...(cikan ? {} : { durum: "iptal" as const }), surum: p.surum + 1, guncellendi: new Date() })
+      .set({
+        ...(cikan
+          ? kapanis(
+              p,
+              hedefler.filter((h) => !durdurulacak.includes(h)),
+            )
+          : { durum: "iptal" as const }),
+        surum: p.surum + 1,
+        guncellendi: new Date(),
+      })
       .where(eq(sema.paylasimlar.id, id));
   });
   const paylasim = (await paylasimGetir(id))!;
@@ -907,7 +967,8 @@ export async function paylastimiGeriAl(hedefId: string): Promise<void> {
     if (!once) throw new IsKurali("Bu hesapta geri alınacak bir işaret yok.");
     await tx
       .update(sema.hedefler)
-      .set({ durum: once, adim: { ...h.adim, onceki: undefined }, bitti: null, baglanti: null, guncellendi: new Date() })
+      // Gelen kutusundaki taslak TikTok'a yeniden sorulur: telefondan paylaşılırsa panel yine öğrensin.
+      .set({ durum: once, adim: { ...h.adim, onceki: undefined }, bitti: null, baglanti: null, sonraki: once === "gelen_kutusunda" ? new Date() : null, guncellendi: new Date() })
       .where(eq(sema.hedefler.id, hedefId));
     return h;
   });
@@ -924,9 +985,10 @@ export async function hedeftenVazgec(hedefId: string): Promise<PaylasimTam> {
     if (h.durum === "yayinlaniyor") throw new IsKurali("Şu anda yükleniyor; bitmesini bekle.");
     if (h.durum === "yayinda") throw new IsKurali("Bu hesapta yayınlanmış.");
     await tx.update(sema.hedefler).set({ durum: "iptal", asama: null, sonraki: null, kilit: null, kilitBitis: null, guncellendi: new Date() }).where(eq(sema.hedefler.id, hedefId));
+    const sonrasi = hedefler.map((x) => (x.id === hedefId ? { durum: "iptal" as const } : x));
     await tx
       .update(sema.paylasimlar)
-      .set({ surum: p.surum + 1, guncellendi: new Date() })
+      .set({ ...kapanis(p, sonrasi), surum: p.surum + 1, guncellendi: new Date() })
       .where(eq(sema.paylasimlar.id, id));
   });
   const paylasim = (await paylasimGetir(id))!;

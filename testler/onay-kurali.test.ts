@@ -220,3 +220,28 @@ describe("onay kartındaki geçmiş", () => {
     expect(s.has(tek.id)).toBe(false);
   });
 });
+
+describe("onay istemeyen markada sormadan yayın", () => {
+  it("saati geçmiş taslak onaya gönderilince hemen çıkmaz; Claude'un bunu açıkça söylemesi gerekir", async () => {
+    const t = await hazirla({ taslak: true });
+    const db = await veritabani();
+    await db
+      .update(sema.paylasimlar)
+      .set({ zaman: new Date(Date.now() - 2 * SAAT) })
+      .where(eq(sema.paylasimlar.id, t.id));
+    await expect(P.paylasimGuncelle(t.id, t.surum, { gonder: true }, CLAUDE)).rejects.toThrow(/saat geçmiş.*hemen: true/);
+    expect(baslat).not.toHaveBeenCalled();
+    expect((await P.paylasimGuncelle(t.id, t.surum, { gonder: true, zaman: yarin() }, CLAUDE)).paylasim.durum).toBe("onaylandi");
+  });
+
+  it("platformun geri çevirdiği dosyayı Claude saat değiştirerek yeniden göndermez, metin değiştirirse sana sorulur", async () => {
+    const p = await hazirla({ hedefler: [yt(), fb()] });
+    const db = await veritabani();
+    const h = p.hedefler.find((x) => x.platform === "youtube")!;
+    await db.update(sema.hedefler).set({ durum: "hata", hata: "Geri çevrildi", hataKodu: "reddedildi" }).where(eq(sema.hedefler.id, h.id));
+    const s = await P.paylasimGuncelle(p.id, p.surum, { zaman: new Date(Date.now() + 48 * SAAT) }, CLAUDE);
+    expect(s.paylasim.hedefler.find((x) => x.id === h.id)!.durum).toBe("hata");
+    expect(s.uyarilar.join()).toMatch(/YouTube.*geri çevirdi/);
+    expect((await P.paylasimGuncelle(p.id, s.paylasim.surum, { hedefler: [yt({ baslik: "Yeni" })] }, CLAUDE)).paylasim.durum).toBe("onay_bekliyor");
+  });
+});

@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { sema, veritabani } from "@/lib/db/baglanti";
 import type { Hedef, Hesap } from "@/lib/db/sema";
 import { EN_COK_GECIKME_MS, REDDEDILDI } from "@/lib/paylasim-durumu";
-import type { HedefGirdisi } from "@/lib/paylasimlar";
+import type { HedefGirdisi, PaylasimTam } from "@/lib/paylasimlar";
 import type { Platform } from "@/lib/platformlar/tipler";
 import type { Istek, SahteDunya } from "./sahte/dunya";
 import { dunyaKur, markaVeHesaplar, uygulamalariKur, videoKoy, yeniVeritabani } from "./sahte/kurulum";
@@ -16,10 +16,14 @@ import { dunyaKur, markaVeHesaplar, uygulamalariKur, videoKoy, yeniVeritabani } 
  * Saat testin elindedir: beklemeler gerçek zaman yerine saati ileri alır.
  */
 vi.mock("@/lib/platformlar/ortak", async (asil) => ({ ...(await asil<object>()), bekle: async (ms: number) => void vi.setSystemTime(Date.now() + ms) }));
+vi.mock("server-only", () => ({}));
 vi.mock("@/lib/yayin/baslat", () => ({ KURMA_UFKU_MS: 48 * 3_600_000, yayiniBaslat: async () => true }));
 
-const { paylasimOlustur, paylasimOnayla, paylasimGetir, paylasimGuncelle, paylasimIptal, paylasimlariGetir, hedefiYenidenDene } = await import("@/lib/paylasimlar");
+const { paylasimOlustur, paylasimOnayla, paylasimGetir, paylasimGuncelle, paylasimIptal, paylasimlariGetir, hedefiYenidenDene, hedefiTamamla, paylastimiGeriAl, hedeftenVazgec, oncekiYayinlar } =
+  await import("@/lib/paylasimlar");
 const { hedefiYurut, hedefiKontrolEt } = await import("@/lib/yayin/motor");
+const { supur } = await import("@/lib/yayin/supur");
+const { formBilgisi } = await import("@/lib/paylasim-formu");
 
 const DAKIKA = 60_000;
 const CLAUDE = { kim: "claude" as const, istemci: "Claude" };
@@ -201,6 +205,47 @@ describe("Instagram", () => {
     await expect(yine()).rejects.toThrow(/yayınlanmış olabilir.*tekrar_izni/);
   });
 
+  it("vazgeçilen hesap aynı paylaşıma geri eklenirken video çıkmış olabileceği söylenir; iz hiçbir yolda kaybolmaz", async () => {
+    const { video, paylasim, hedef } = await onayli("instagram");
+    dunya.ariza((i) => i.yol.endsWith("/media_publish"), "isle-kopar");
+    dunya.ariza(listeyeBak, "yanit", { durum: 500, yanit: { error: { code: 2 } }, kac: 99 });
+    await sonuna(hedef.id, paylasim.surum);
+    dunya.arizalariSil();
+    const ig = { hesapId: hesap.instagram.id, ...METIN.instagram };
+    const ekli = (await paylasimGuncelle(paylasim.id, paylasim.surum, { hedefler: [{ hesapId: hesap.facebook.id, ...METIN.facebook }] }, BEN)).paylasim;
+    const v = await hedeftenVazgec(hedef.id);
+    expect(v.surum).toBe(ekli.surum + 1);
+
+    // Panelin formu uyarıyı gösterir ve izni yöneticinin seçimiyle gönderir.
+    const onceki = async (p?: PaylasimTam) => (await formBilgisi({ video, paylasim: p })).hesaplar.find((h) => h.id === hesap.instagram.id)!.onceki;
+    expect([await onceki(), await onceki(v)]).toEqual(Array(2).fill("Bu video buraya gönderildi, yayınlanmış olabilir"));
+
+    for (const kim of [CLAUDE, BEN]) await expect(paylasimGuncelle(v.id, v.surum, { hedefler: [ig] }, kim)).rejects.toThrow(/yayınlanmış olabilir/);
+    await expect(paylasimGuncelle(v.id, v.surum, { videoId: (await videoKoy(dunya)).id }, BEN)).rejects.toThrow(/değiştirilemez/);
+    const e = await paylasimGuncelle(v.id, v.surum, { hedefler: [ig], tekrarIzni: true }, CLAUDE);
+    expect(e.uyarilar.join()).toMatch(/Instagram.*yayınlanmış olabilir/);
+    const kart = async (p: PaylasimTam) => [...(await oncekiYayinlar([p], "Europe/Istanbul")).values()].join();
+    expect(await kart(e.paylasim)).toMatch(/Instagram.*yayınlanmış olabilir/);
+
+    // Metin yeniden değişse, hesap çıkarılsa da iz durur.
+    const m = (await paylasimGuncelle(v.id, e.paylasim.surum, { hedefler: [{ ...ig, aciklama: "Başka" }] }, CLAUDE)).paylasim;
+    expect(await kart(m)).toMatch(/yayınlanmış olabilir/);
+    await paylasimGuncelle(v.id, m.surum, { cikar: [hesap.instagram.id] }, CLAUDE);
+    await expect(paylasimOlustur({ videoId: video.id, hedefler: [ig] }, CLAUDE)).rejects.toThrow(/yayınlanmış olabilir/);
+    expect(dunya.meta.gonderiler).toHaveLength(1);
+  });
+
+  it("yayınla isteğinden sonra hazırlık hiç bitmiyor görünürse ikinci kez yayınlamaz, yöneticiye sorar", async () => {
+    const { paylasim, hedef } = await onayli("instagram");
+    let basildi = false;
+    dunya.ariza((i) => i.yol.endsWith("/media_publish") && (basildi = true), "isle-kopar");
+    dunya.ariza((i) => basildi && listeyeBak(i), "yanit", { durum: 200, yanit: { data: [] }, kac: 9999 });
+    dunya.ariza((i) => basildi && /\/v27\.0\/1790\d+$/.test(i.yol), "yanit", { durum: 200, yanit: { id: "x", status_code: "IN_PROGRESS" }, kac: 9999 });
+    await yoneticideBekliyor(await sonuna(hedef.id, paylasim.surum, DAKIKA));
+    expect(dunya.meta.gonderiler).toHaveLength(1);
+    expect(dunya.meta.kapsayicilar.size).toBe(1);
+  });
+
   it.each(["2207032", "2207053", "2207076", "2207082"])("anlık işleme sorununda (%s) yeni kapsayıcıyla yeniden dener", async (kod) => {
     const { paylasim, hedef } = await onayli("instagram");
     dunya.ariza((i) => i.yontem === "GET" && /\/v27\.0\/1790\d+$/.test(i.yol), "yanit", {
@@ -234,6 +279,16 @@ describe("Instagram", () => {
 });
 
 describe("TikTok", () => {
+  it("'Paylaştım' geri alınınca taslak yeniden sorulur; telefondan paylaşıldığı yine öğrenilir", async () => {
+    const { paylasim, hedef } = await onayli("tiktok");
+    expect((await sonuna(hedef.id, paylasim.surum)).durum).toBe("gelen_kutusunda");
+    await hedefiTamamla(hedef.id);
+    await paylastimiGeriAl(hedef.id);
+    dunya.tiktok.gonderiler[0]!.durum = "PUBLISH_COMPLETE";
+    await supur({ gunluk: true });
+    expect((await oku(hedef.id)).durum).toBe("yayinda");
+  });
+
   const sonParca = (i: Istek) =>
     i.sunucu === "open-upload.tiktokapis.com" &&
     /-(\d+)\/(\d+)$/

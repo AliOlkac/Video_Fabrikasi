@@ -7,6 +7,7 @@ import type { HedefTam, PaylasimTam } from "../paylasimlar";
 import { TIKTOK_GIZLILIKLERI, YOUTUBE_GIZLILIKLERI, YOUTUBE_KATEGORILERI } from "../platformlar/secenekler";
 import { PLATFORM_ADI, type HedefAyarlari, type Platform } from "../platformlar/tipler";
 import { yayinBicimi } from "../platformlar/video-kurallari";
+import type { VideoKullanimi } from "../videolar";
 import { okunakliZaman, sureMetni } from "../zaman";
 
 /** Kayıtların Claude'a okunur metin olarak anlatılması. Numaralar her zaman adla birlikte verilir. */
@@ -72,9 +73,15 @@ const VIDEO_DURUMU: Record<Video["durum"], string> = {
   temizlendi: "dosyası depodan silinmiş; yeniden paylaşmak için yeniden yüklenmeli",
 };
 
-export function videoSatiri(v: Video, o: Ortam, marka?: Marka | null, kullanim?: { onayda: number; planli: number; yayinda: number }): string {
+export function videoSatiri(v: Video, o: Ortam, marka?: Marka | null, kullanim?: VideoKullanimi): string {
   const nerede = kullanim
-    ? [kullanim.onayda && `${kullanim.onayda} hesap için onayda`, kullanim.planli && `${kullanim.planli} hesapta sırada`, kullanim.yayinda && `${kullanim.yayinda} hesapta yayında`]
+    ? [
+        kullanim.onayda && `${kullanim.onayda} hesap için onayda`,
+        kullanim.planli && `${kullanim.planli} hesapta sırada`,
+        kullanim.sende && `${kullanim.sende} hesapta yöneticinin elle paylaşmasını bekliyor`,
+        kullanim.sorunlu && `${kullanim.sorunlu} hesapta yayınlanamadı ya da çıktığı belli değil`,
+        kullanim.yayinda && `${kullanim.yayinda} hesapta yayında`,
+      ]
         .filter(Boolean)
         .join(", ") || "henüz paylaşılmadı"
     : "";

@@ -30,7 +30,7 @@ import {
 import { PLATFORM_ADI, PLATFORMLAR } from "../platformlar/tipler";
 import { yayinBicimi } from "../platformlar/video-kurallari";
 import { sigdir } from "../resim";
-import { adrestenEkle, bekleyenYuklemeleriTamamla, depoKullanimi, videoGetir, videoGuncelle, videoKullanimlari, videolariGetir, yuklemeYeriAc, yuklemeyiTamamla } from "../videolar";
+import { adrestenEkle, bekleyenYuklemeleriTamamla, depoKullanimi, KULLANILMADI, videoGetir, videoGuncelle, videoKullanimlari, videolariGetir, yuklemeYeriAc, yuklemeyiTamamla } from "../videolar";
 import { istatistikleriTazele } from "../yayin/supur";
 import { cumledeZaman, gunAdi, gunBasi, metindenZamana, okunakliZaman, saat, yerelGirdi } from "../zaman";
 import { HEDEF_DURUMU, hesapAdi, hesapSatiri, paylasimAdresi, paylasimMetni, paylasimSatiri, rehberMetni, sinirMetni, videoSatiri, type Ortam } from "./metinler";
@@ -446,7 +446,7 @@ export function araclariKur(server: McpServer, s: { arkada: Arkada; bekleMs?: nu
             v,
             o,
             markalar.find((m) => m.id === v.markaId),
-            kullanim[v.id] ?? { onayda: 0, planli: 0, yayinda: 0 },
+            kullanim[v.id] ?? KULLANILMADI,
           ),
         ),
       );
@@ -684,9 +684,25 @@ export function araclariKur(server: McpServer, s: { arkada: Arkada; bekleMs?: nu
             : "Bu paylaşımda yayınlanamayan hesap yok.",
         );
       }
-      let son = p;
-      for (const h of kalan) son = await hedefiYenidenDene(h.id, kim);
-      return metin(`${kalan.length} hesap yeniden deneniyor. Birkaç dakika sonra paylasim_durumu ile sonucuna bak.`, "", paylasimMetni(son, o));
+      // Her hesap ayrı denenir: birinin engeli diğerini durdurmaz, başlayan yayın da "olmadı" diye anlatılmaz.
+      const baslayan: string[] = [];
+      const kalamayan: string[] = [];
+      for (const h of kalan) {
+        try {
+          await hedefiYenidenDene(h.id, kim);
+          baslayan.push(hesapAdi(h.hesap));
+        } catch (hata) {
+          const { mesaj, ayrintilar } = gosterilecekHata(hata);
+          kalamayan.push(`- ${hesapAdi(h.hesap)}: ${[mesaj, ...ayrintilar].join(" ")}`);
+        }
+      }
+      if (baslayan.length === 0) throw new IsKurali("Hiçbir hesap yeniden denenemedi.", kalamayan);
+      return metin(
+        `Yeniden deneniyor: ${baslayan.join(", ")}. Birkaç dakika sonra paylasim_durumu ile sonucuna bak.`,
+        ...(kalamayan.length ? ["", "Yeniden denenemeyenler:", ...kalamayan] : []),
+        "",
+        paylasimMetni(await paylasimBul(g.paylasim), o),
+      );
     },
   });
 
@@ -713,8 +729,9 @@ export function araclariKur(server: McpServer, s: { arkada: Arkada; bekleMs?: nu
       const [t, hesaplar] = await Promise.all([yayinIstatistikleri({ markaId, hesapId, bas, son }, 40), hesaplariGetir({ kapaliDahil: true })]);
       const gunler = `${yerelGirdi(bas, o.dilim).slice(0, 10)} ile ${yerelGirdi(son, o.dilim).slice(0, 10)} arasında`;
       if (t.adet === 0) return metin(`${gunler} panelden yayınlanmış video yok.`);
-      const sayi = (n: number | undefined) => (n === undefined ? "-" : n.toLocaleString("tr"));
+      const sayi = (n: number | null | undefined) => (n === undefined || n === null ? "-" : n.toLocaleString("tr"));
       const adi = (id: string) => hesapAdi(hesaplar.find((h) => h.id === id)!);
+      const eksik = t.hesaplar.reduce((n, h) => n + h.eksik, 0);
       const zamanlar = t.hesaplar.flatMap((h) => [h.enEski, h.enYeni]).filter((z): z is Date => z !== null);
       const [enEski, enYeni] = [Math.min(...zamanlar.map(Number)), Math.max(...zamanlar.map(Number))];
       return metin(
@@ -737,7 +754,8 @@ export function araclariKur(server: McpServer, s: { arkada: Arkada; bekleMs?: nu
         "",
         zamanlar.length > 0 &&
           `Sayılar en son ${okunakliZaman(new Date(enYeni), o.dilim, o.simdi)} alındı${enYeni - enEski > 86_400_000 ? `; en eskisi ${okunakliZaman(new Date(enEski), o.dilim, o.simdi)} kalma. 30 günden eski yayınların sayısı artık yenilenmez` : ""}.`,
-        t.hesaplar.some((h) => h.sayisiz > 0) && '"-" olanların sayısı henüz gelmedi ya da hesap elle eklendiği için okunamıyor; toplamlara katılmadılar.',
+        eksik > 0 &&
+          `${eksik} yayının sayılarından en az biri bilinmiyor ("-"); bu sıfır demek değildir ve toplamlara katılmadı. Sayı henüz gelmemiş, hesap elle eklenmiş ya da platform bu sayıyı vermiyor olabilir (Instagram izlenmesi için Meta jetonunda instagram_manage_insights izni gerekir).`,
       );
     },
   });

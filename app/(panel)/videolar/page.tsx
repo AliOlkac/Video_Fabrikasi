@@ -141,10 +141,14 @@ function VideoHapi({ video: v, kullanim: k }: { video: Video; kullanim?: VideoKu
         ? ["kirmizi", "Kullanılamıyor"]
         : k?.onayda
           ? ["kehribar", "Onayını bekliyor"]
-          : k?.planli
-            ? ["mavi", "Planlı"]
-            : k?.yayinda
-              ? ["yesil", "Yayında"]
-              : ["gri", "Paylaşılmadı"];
+          : k?.sorunlu
+            ? ["kirmizi", "Sorun var"]
+            : k?.sende
+              ? ["kehribar", "Senden bekleniyor"]
+              : k?.planli
+                ? ["mavi", "Planlı"]
+                : k?.yayinda
+                  ? ["yesil", "Yayında"]
+                  : ["gri", "Paylaşılmadı"];
   return <Hap ton={ton}>{ad}</Hap>;
 }

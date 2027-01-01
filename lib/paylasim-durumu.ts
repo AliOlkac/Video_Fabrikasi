@@ -9,6 +9,17 @@ export const EN_COK_GECIKME_MS = 6 * 60 * 60_000;
 /** `hataKodu`: platform videoyu aldı ama yayına koymadı; aynı dosyayı yeniden göndermek işe yaramaz. */
 export const REDDEDILDI = "reddedildi";
 
+/**
+ * Video bu hesaba daha önce gönderildi ve orada olabilir. `gitti`: bu denemede,
+ * `tekrar`: yönetici ya da Claude hesabı yeniden eklemeden önceki denemede.
+ */
+export function izVar(adim: Record<string, unknown>): boolean {
+  return adim.gitti === true || adim.tekrar === true;
+}
+
+/** Yayın baştan yapılacak; yalnızca videonun daha önce gönderildiği bilgisi kalır. */
+export const bastanAdim = (adim: Record<string, unknown>): Record<string, unknown> => (izVar(adim) ? { tekrar: true } : {});
+
 /** Sorun dosyanın kendisinde mi? Öyleyse yeniden denemek yerine düzeltilmiş dosya gerekir. */
 export function dosyaSorunu(hataKodu: string | null): boolean {
   return hataKodu !== null && (/^(2207026|1363040|1363127|1363128|1363129|isleme|sure)$/.test(hataKodu) || hataKodu === REDDEDILDI || hataKodu.endsWith("_check_failed"));

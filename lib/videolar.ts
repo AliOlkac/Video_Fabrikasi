@@ -56,7 +56,9 @@ export async function videolariGetir(s: { ara?: string; markaId?: string; duruml
   return { videolar, toplam: adet?.sayi ?? 0 };
 }
 
-export type VideoKullanimi = { onayda: number; planli: number; yayinda: number };
+/** Videonun kaç hesapta hangi durumda olduğu. `sende`: elle paylaşmanı bekliyor, `sorunlu`: çıkamadı ya da belli değil. */
+export type VideoKullanimi = { onayda: number; planli: number; sende: number; sorunlu: number; yayinda: number };
+export const KULLANILMADI: VideoKullanimi = { onayda: 0, planli: 0, sende: 0, sorunlu: 0, yayinda: 0 };
 
 /** Videoların kaç paylaşımda, hangi durumda olduğu; liste sayfasındaki etiketler için. */
 export async function videoKullanimlari(idler: string[]): Promise<Record<string, VideoKullanimi>> {
@@ -72,10 +74,14 @@ export async function videoKullanimlari(idler: string[]): Promise<Record<string,
     .where(inArray(p.videoId, idler))
     .groupBy(p.videoId, p.durum, h.durum);
   for (const s of satirlar) {
-    const k = (sonuc[s.videoId] ??= { onayda: 0, planli: 0, yayinda: 0 });
+    const k = (sonuc[s.videoId] ??= { ...KULLANILMADI });
+    if (s.hedef === "iptal" || s.durum === "iptal") continue;
     if (s.hedef === "yayinda") k.yayinda += s.sayi;
+    else if (s.hedef === "elle_bekliyor" || s.hedef === "gelen_kutusunda") k.sende += s.sayi;
+    else if (s.hedef === "belirsiz") k.sorunlu += s.sayi;
     else if (s.durum === "onay_bekliyor") k.onayda += s.sayi;
-    else if (s.durum === "onaylandi" && s.hedef !== "iptal") k.planli += s.sayi;
+    else if (s.durum === "onaylandi" && s.hedef === "hata") k.sorunlu += s.sayi;
+    else if (s.durum === "onaylandi") k.planli += s.sayi;
   }
   return sonuc;
 }

@@ -139,6 +139,8 @@ async function yayinla(is: YayinIsi): Promise<YayinSonucu> {
   let d = await durumSor(is, adim.kapsayici!);
   while (d.kod === "IN_PROGRESS" || d.kod === "") {
     if (Date.now() - (adim.hazirlik ?? 0) > 90 * 60_000) {
+      // Yayınla isteği gittiyse video çıkmış olabilir; yenisi hazırlanmaz, yöneticiye sorulur.
+      if (adim.basilma) return belirsiz();
       await is.kaydet({ yol: adim.yol }, "Instagram hazırlığı tamamlayamadı");
       throw new PlatformHatasi("Instagram videoyu 90 dakikada hazırlayamadı.", { kod: "hazirlik" });
     }

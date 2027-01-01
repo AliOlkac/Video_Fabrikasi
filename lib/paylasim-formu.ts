@@ -4,6 +4,7 @@ import type { Video } from "./db/sema";
 import { hesaplariGetir } from "./hesaplar";
 import { markalariGetir } from "./markalar";
 import { etiketleriDuzenle, METIN_SINIRI } from "./metin";
+import { izVar } from "./paylasim-durumu";
 import { paylasimlariGetir, varsayilanAyarlar, type PaylasimTam } from "./paylasimlar";
 import type { HedefAyarlari, Platform } from "./platformlar/tipler";
 import { cumledeZaman, gunBasi, okunakliZaman, yerelGirdi } from "./zaman";
@@ -64,9 +65,13 @@ export async function formBilgisi(s: { video: Video; paylasim?: PaylasimTam; kop
 
   const onceki = new Map<string, string>();
   for (const x of digerleri) {
-    if (x.id === p?.id || x.durum === "iptal") continue;
     for (const h of x.hedefler) {
-      if (h.durum === "iptal") continue;
+      if (h.durum === "iptal") {
+        // Vazgeçilmiş ama video platforma gitmiş. Sunucu da bunu sorar; yönetici görüp bilerek seçsin.
+        if (izVar(h.adim) && !onceki.has(h.hesapId)) onceki.set(h.hesapId, "Bu video buraya gönderildi, yayınlanmış olabilir");
+        continue;
+      }
+      if (x.id === p?.id || x.durum === "iptal") continue;
       onceki.set(h.hesapId, h.durum === "yayinda" ? `Bu video burada yayınlandı${h.bitti ? ` (${cumledeZaman(h.bitti, dilim, simdi)})` : ""}` : "Bu videonun burada bekleyen bir paylaşımı var");
     }
   }

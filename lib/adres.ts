@@ -1,3 +1,4 @@
+import { isIPv6 } from "node:net";
 import { headers } from "next/headers";
 import { ayarOku, ayarYaz } from "./ayarlar";
 
@@ -30,5 +31,29 @@ export async function panelAdresi(): Promise<string> {
 
 /** Girişten sonra dönülecek yer yalnızca panelin kendi içinde olabilir. */
 export function guvenliYol(yol: unknown): string {
-  return typeof yol === "string" && /^\/(?![/\\])/.test(yol) && !/[\u0000-\u001f\\]/.test(yol) ? yol : "/";
+  if (typeof yol !== "string" || !yol.startsWith("/") || /[\u0000-\u001f\\]/.test(yol)) return "/";
+  // Tarayıcının göreceği hâline bakılır: "/.//baska.site" düzleşince "//baska.site" olur ve panelden çıkar.
+  const kok = "https://panel.invalid";
+  if (!URL.canParse(yol, kok)) return "/";
+  const u = new URL(yol, kok);
+  return u.origin === kok && !u.pathname.startsWith("//") ? `${u.pathname}${u.search}` : "/";
+}
+
+/**
+ * Deneme sayaçlarında isteği yapanı ayırt eden adres. IPv6'da bir evin ya da
+ * sunucunun milyarlarca adresi vardır; hepsi aynı kişi sayılsın diye ilk yarısı alınır.
+ */
+export function istemciAgi(basliklar: Pick<Headers, "get">): string {
+  const ip = basliklar.get("x-forwarded-for")?.split(",")[0]?.trim() || "bilinmiyor";
+  if (!isIPv6(ip)) return ip;
+  const dort = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip)?.[1];
+  if (dort) return dort;
+  const [bas = "", son] = ip.split("%")[0]!.toLowerCase().split("::");
+  const sol = bas ? bas.split(":") : [];
+  const sag = son ? son.split(":") : [];
+  const hepsi = son === undefined ? sol : [...sol, ...Array<string>(Math.max(0, 8 - sol.length - sag.length)).fill("0"), ...sag];
+  return hepsi
+    .slice(0, 4)
+    .map((p) => parseInt(p, 16).toString(16))
+    .join(":");
 }

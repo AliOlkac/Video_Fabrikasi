@@ -34,7 +34,7 @@ export default async function PaylasimDuzenle({ params }: { params: Promise<{ id
   return (
     <>
       <SayfaBasligi geri={geri} baslik={p.ad} alt="Metinleri, hesapları ve saati buradan değiştir." />
-      {p.durum === "duzeltme" && (
+      {p.durum === "duzeltme" && p.yoneticiNotu && (
         <div className="mb-7">
           <Uyari baslik="Claude'a düzeltme notu göndermiştin">{p.yoneticiNotu}</Uyari>
         </div>

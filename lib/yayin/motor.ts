@@ -147,7 +147,9 @@ async function yayinla({ paylasim, hedef, hesap, video }: Alinan, kilit: string,
       uygulama,
       adim,
       kalanMs: () => son - Date.now(),
-      kaydet: async (yeni, asama) => {
+      kaydet: async (gelen, asama) => {
+        // Platform modülü kaydını baştan yazsa da videonun daha önce gönderildiği unutulmaz.
+        const yeni = hedef.adim.tekrar ? { ...gelen, tekrar: true } : gelen;
         await yaz(hedefId, kilit, { adim: yeni, ...(asama ? { asama } : {}), kilitBitis: new Date(Date.now() + KILIT_MS) });
         adim = yeni;
       },
@@ -216,7 +218,7 @@ async function yayinla({ paylasim, hedef, hesap, video }: Alinan, kilit: string,
     await yaz(hedefId, kilit, {
       ...BIRAK,
       // Platforma hiçbir şey gitmediyse yönetici beklerken hâlâ vazgeçebilsin.
-      durum: Object.keys(adim).length ? "yayinlaniyor" : "bekliyor",
+      durum: Object.keys(adim).some((k) => k !== "tekrar") ? "yayinlaniyor" : "bekliyor",
       asama: "Yeniden denenecek",
       sonraki: new Date(Date.now() + saniye * 1000),
       deneme,
@@ -279,7 +281,7 @@ export async function hedefiKontrolEt(hedefId: string): Promise<void> {
       // Platform videoyu aldı ama yayına koymadı: yayınlanmış sayılmaz, kendiliğinden yeniden de denenmez.
       const degisen = await guncelle({
         durum: "hata",
-        adim: {},
+        adim: hedef.adim.tekrar ? { tekrar: true } : {},
         hariciKimlik: null,
         baglanti: null,
         uyari: null,

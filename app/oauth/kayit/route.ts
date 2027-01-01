@@ -1,3 +1,4 @@
+import { istemciAgi } from "@/lib/adres";
 import { izinVarMi } from "@/lib/guvenlik/sayac";
 import { ozet } from "@/lib/guvenlik/sifreleme";
 import { hataMetni } from "@/lib/hata";
@@ -36,8 +37,8 @@ function coz(govde: string): unknown {
 /** Kendini kaydeden istemciler (RFC 7591). Yalnızca Claude'un dönüş adresleri kabul edilir. */
 export async function POST(istek: Request) {
   try {
-    const ip = istek.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "bilinmiyor";
-    if (!(await izinVarMi(`mcp-kayit:${ozet(ip)}`, 30, 3600)) || !(await izinVarMi("mcp-kayit:hepsi", 300, 3600))) return hata("temporarily_unavailable", "Too many registrations", 429);
+    if (!(await izinVarMi(`mcp-kayit:${ozet(istemciAgi(istek.headers))}`, 30, 3600)) || !(await izinVarMi("mcp-kayit:hepsi", 300, 3600)))
+      return hata("temporarily_unavailable", "Too many registrations", 429);
     const govde = await sinirliOku(istek, EN_BUYUK_GOVDE);
     if (govde === null) return hata("invalid_client_metadata", "Request is too large", 413);
     const b = coz(govde) as { redirect_uris?: unknown; client_name?: unknown } | null;
