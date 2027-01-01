@@ -18,6 +18,8 @@ const TEK_PARCA_SINIRI = 64_000_000;
 const PARCA = 10_000_000;
 /** Yükleme adresi 1 saat geçerlidir; biraz erken bırakılıp yenisi istenir. */
 const ADRES_OMRU_MS = 55 * 60_000;
+/** TikTok bu sürede sonuç bildirmezse yöneticiye sorulur; "Yayınlanıyor" yazısı günlerce durmaz. */
+const EN_COK_ISLEME_MS = 6 * 60 * 60_000;
 
 const HATALAR: Record<string, { mesaj: string; gecici?: boolean; bekleSn?: number }> = {
   rate_limit_exceeded: { mesaj: "TikTok çok sık istek yapıldığını söylüyor; birkaç dakika sonra yeniden denenecek.", gecici: true, bekleSn: 120 },
@@ -170,7 +172,17 @@ export const tiktokBaglanti: BaglantiModulu = {
   },
 };
 
-type Adim = { yayinKimligi?: string; adres?: string; gonderilen?: number; basladi?: number };
+type Adim = {
+  yayinKimligi?: string;
+  adres?: string;
+  gonderilen?: number;
+  /** Yükleme adresinin alındığı an */
+  basladi?: number;
+  /** Dosyanın tamamının gittiği an */
+  yuklendi?: number;
+  /** bkz. `cikmisOlabilir` */
+  gitti?: true;
+};
 
 /** Son parça, artan kısmı da taşıdığı için diğerlerinden büyük olabilir. */
 export function parcaPlani(boyut: number): { parca: number; adet: number } {
@@ -221,6 +233,24 @@ async function durumSor(jeton: string, yayinKimligi: string) {
   };
 }
 
+/**
+ * Yarım kalan yüklemede sıradaki parçanın yeri; neyi aldığını TikTok'un kendisi söyler.
+ * Dosyanın tamamı gittiyse `boyut` döner ve yalnızca sonuç beklenir. Sürdürülemiyorsa null.
+ */
+async function kalinanYer(is: YayinIsi, adim: Adim, boyut: number, plan: { parca: number; adet: number }): Promise<number | null> {
+  let d: Awaited<ReturnType<typeof durumSor>>;
+  try {
+    d = await durumSor(is.jeton, adim.yayinKimligi!);
+  } catch (hata) {
+    if (!adim.gitti && hata instanceof PlatformHatasi && hata.kod === "invalid_publish_id") return null;
+    throw hata;
+  }
+  const alinan = d.yuklenen ?? adim.gonderilen ?? 0;
+  if (d.durum !== "PROCESSING_UPLOAD" || alinan >= boyut) return boyut;
+  if (Date.now() - (adim.basladi ?? 0) > ADRES_OMRU_MS) return null;
+  return Math.min(Math.floor(alinan / plan.parca), plan.adet - 1) * plan.parca;
+}
+
 async function yayinla(is: YayinIsi): Promise<YayinSonucu> {
   const { video, hedef } = is;
   const boyut = video.boyut;
@@ -229,7 +259,11 @@ async function yayinla(is: YayinIsi): Promise<YayinSonucu> {
   const plan = parcaPlani(boyut);
   let adim = is.adim as Adim;
 
-  if (adim.yayinKimligi && (adim.gonderilen ?? 0) < boyut && Date.now() - (adim.basladi ?? 0) > ADRES_OMRU_MS) adim = {};
+  if (adim.yayinKimligi && (adim.gonderilen ?? 0) < boyut) {
+    const yer = await kalinanYer(is, adim, boyut, plan);
+    // Dosyanın hepsi gitmediği için yarım kalan yükleme kimseye görünmez; baştan başlamak güvenlidir.
+    adim = yer === null ? {} : { ...adim, gonderilen: yer };
+  }
 
   if (!adim.yayinKimligi) {
     const dogrudan = hedef.ayarlar.mod === "dogrudan";
@@ -246,6 +280,7 @@ async function yayinla(is: YayinIsi): Promise<YayinSonucu> {
     await is.kaydet(adim, "TikTok'a yükleniyor");
   }
 
+  let duzeltme = 0;
   while ((adim.gonderilen ?? 0) < boyut) {
     if (is.kalanMs() < 60_000) return { tur: "bekle", saniye: 1, asama: "TikTok'a yükleniyor" };
     const bas = adim.gonderilen ?? 0;
@@ -253,21 +288,38 @@ async function yayinla(is: YayinIsi): Promise<YayinSonucu> {
     const son = sira >= plan.adet - 1 ? boyut - 1 : bas + plan.parca - 1;
     const govde = await parcaOku(video.dosyaUrl, bas, son);
     if (govde.byteLength !== son - bas + 1) throw new PlatformHatasi("Video dosyası eksik okundu.", { kod: "dosya_eksik" });
+    const sonParca = son === boyut - 1;
+    const onceGitmisti = adim.gitti === true;
+    if (sonParca && !onceGitmisti) {
+      // Son parça ulaşınca TikTok videoyu kendiliğinden işler; bundan sonra sormadan baştan başlanmaz.
+      adim = { ...adim, gitti: true };
+      await is.kaydet(adim);
+    }
     const y = await istek(adim.adres!, {
       yontem: "PUT",
       basliklar: { "content-type": tur, "content-range": `bytes ${bas}-${son}/${boyut}` },
       govde,
-      zamanAsimiMs: 180_000,
+      zamanAsimiMs: Math.min(240_000, is.kalanMs() + 60_000),
     });
+    // Sunucunun anlık sorunu: aynı yükleme, TikTok'un aldığı yerden sürer.
+    if (y.durum >= 500) throw new PlatformHatasi("TikTok video parçasını alamadı.", { kod: "parca", teknik: `HTTP ${y.durum}` });
     if (y.durum < 200 || y.durum >= 300) {
-      // Yarım kalan yükleme kimseye görünmez; baştan başlamak güvenlidir.
-      await is.kaydet({}, "TikTok yüklemesi baştan başlayacak");
-      throw new PlatformHatasi(`TikTok video parçasını kabul etmedi (HTTP ${y.durum}).`, { kod: "parca" });
+      const yer = y.durum === 416 && ++duzeltme <= 3 ? await kalinanYer(is, adim, boyut, plan) : null;
+      if (yer !== null && yer !== bas) {
+        adim = { ...adim, gonderilen: yer, ...(yer < boyut ? { gitti: undefined } : {}) };
+        continue;
+      }
+      if (!onceGitmisti) await is.kaydet({}, "TikTok yüklemesi baştan başlayacak");
+      throw new PlatformHatasi("TikTok video parçasını kabul etmedi.", { kod: "parca", teknik: `HTTP ${y.durum}` });
     }
-    adim = { ...adim, gonderilen: son + 1 };
+    adim = { ...adim, gonderilen: son + 1, ...(sonParca ? { yuklendi: Date.now() } : {}) };
     await is.kaydet(adim, `TikTok'a yükleniyor %${Math.floor(((son + 1) / boyut) * 100)}`);
   }
 
+  if (!adim.yuklendi) {
+    adim = { ...adim, yuklendi: Date.now(), gitti: true };
+    await is.kaydet(adim, "TikTok videoyu işliyor");
+  }
   for (let i = 0; i < 12; i++) {
     const d = await durumSor(is.jeton, adim.yayinKimligi!);
     if (d.durum === "SEND_TO_USER_INBOX") {
@@ -278,14 +330,21 @@ async function yayinla(is: YayinIsi): Promise<YayinSonucu> {
     }
     if (d.durum === "FAILED") {
       await is.kaydet({}, "TikTok videoyu geri çevirdi");
-      throw new PlatformHatasi(BASARISIZ[d.neden] ?? `TikTok videoyu işleyemedi${d.neden ? ` (${d.neden})` : ""}.`, {
+      throw new PlatformHatasi(BASARISIZ[d.neden] ?? "TikTok videoyu işleyemedi.", {
         kod: d.neden || "basarisiz",
+        teknik: d.neden,
         kalici: d.neden !== "internal" && d.neden !== "",
         yenidenBagla: d.neden === "auth_removed",
       });
     }
     if (is.kalanMs() < 30_000) break;
     await bekle(5_000);
+  }
+  if (Date.now() - adim.yuklendi! > EN_COK_ISLEME_MS) {
+    return {
+      tur: "belirsiz",
+      mesaj: "Video TikTok'a gönderildi ama TikTok sonucu bildirmedi. TikTok uygulamasında gelen kutuna ve profiline bak: video paylaşıldıysa 'Yayınlandı' de, hiç yoksa yeniden dene.",
+    };
   }
   return { tur: "bekle", saniye: 60, asama: "TikTok videoyu işliyor" };
 }
@@ -298,7 +357,7 @@ export const tiktokYayin: YayinModulu = {
     let gonderi = /^\d+$/.test(hedef.hariciKimlik ?? "") ? hedef.hariciKimlik : null;
     if (!gonderi && adim.yayinKimligi) {
       const d = await durumSor(jeton, adim.yayinKimligi);
-      if (d.durum === "FAILED") return { durum: "sorunlu", uyari: BASARISIZ[d.neden] ?? "TikTok paylaşımı tamamlayamadı." };
+      if (d.durum === "FAILED") return { durum: "reddedildi", uyari: BASARISIZ[d.neden] ?? "TikTok paylaşımı tamamlayamadı." };
       if (d.durum !== "PUBLISH_COMPLETE") return { durum: "bekliyor" };
       gonderi = d.gonderi;
     }

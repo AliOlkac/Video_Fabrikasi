@@ -3,7 +3,8 @@
 import { ayarYaz } from "@/lib/ayarlar";
 import { alan, eylem, type EylemSonucu } from "@/lib/eylem";
 import { IsKurali } from "@/lib/hata";
-import { markaEkle, markaGetir, markaGuncelle, markaSil, onayKuraliniDegistir } from "@/lib/markalar";
+import { markaEkle, markaGetir, markaGuncelle } from "@/lib/markalar";
+import { markaSil, onayaDonen, onayKuraliniDegistir } from "@/lib/onay-kurali";
 import { YOUTUBE_GIZLILIKLERI, YOUTUBE_KATEGORILERI } from "@/lib/platformlar/secenekler";
 import { yayinlananlariTemizle } from "@/lib/videolar";
 import { DEPO_BOYUTLARI, SAAT_DILIMLERI, TEMIZLIK_GUNLERI } from "./secenekler";
@@ -44,8 +45,8 @@ export async function onayKuraliniKaydet(form: FormData): Promise<EylemSonucu> {
   return eylem(async () => {
     const secim = alan(form, "onay");
     if (secim !== "evet" && secim !== "hayir") throw new IsKurali("Bir seçenek işaretle.");
-    await onayKuraliniDegistir(alan(form, "id"), secim === "evet");
-    return secim === "evet" ? "Bundan sonra her paylaşım onayını bekler." : "Bundan sonra bu markanın paylaşımları onay beklemez.";
+    const donen = await onayKuraliniDegistir(alan(form, "id"), secim === "evet");
+    return secim === "evet" ? `Bundan sonra her paylaşım onayını bekler.${onayaDonen(donen)}` : "Bundan sonra bu markanın paylaşımları onay beklemez.";
   });
 }
 
@@ -72,8 +73,8 @@ export async function varsayilanlariKaydet(form: FormData): Promise<EylemSonucu>
 
 export async function markayiSil(form: FormData): Promise<EylemSonucu> {
   return eylem(async () => {
-    await markaSil(alan(form, "id"));
-    return { mesaj: "Marka silindi.", git: "/ayarlar" };
+    const donen = await markaSil(alan(form, "id"));
+    return { mesaj: `Marka silindi.${onayaDonen(donen)}`, git: "/ayarlar" };
   });
 }
 

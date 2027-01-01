@@ -2,7 +2,8 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { sema, veritabani } from "@/lib/db/baglanti";
 import type { Hesap, Marka } from "@/lib/db/sema";
-import { onayKuraliniDegistir, markaEkle, markaGuncelle } from "@/lib/markalar";
+import { markaEkle, markaGuncelle } from "@/lib/markalar";
+import { onayKuraliniDegistir } from "@/lib/onay-kurali";
 import type { Platform } from "@/lib/platformlar/tipler";
 import type { SahteDunya } from "./sahte/dunya";
 import { dunyaKur, hesapKoy, markaVeHesaplar, videoKoy, yeniVeritabani } from "./sahte/kurulum";
@@ -84,7 +85,7 @@ describe("onay", () => {
 
   it("marka kuralı kapalıysa onaysız çıkar; başka markanın hesabı katılırsa yine onay ister", async () => {
     await onayKuraliniDegistir(marka.id, false);
-    const p = await hazirla();
+    const p = await hazirla({ hemen: true });
     expect(p).toMatchObject({ durum: "onaylandi", onaylayan: "marka_kurali" });
     expect(baslat).toHaveBeenCalledTimes(1);
     const digeri = await markaEkle({ ad: "Diğer" });

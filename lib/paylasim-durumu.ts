@@ -6,6 +6,9 @@ export type GenelDurum = PaylasimDurumu | "planlandi" | "sirada" | "yayinlaniyor
 /** Bu süreden çok geciken paylaşım kendiliğinden çıkmaz; yeniden onaya düşer. */
 export const EN_COK_GECIKME_MS = 6 * 60 * 60_000;
 
+/** `hataKodu`: platform videoyu aldı ama yayına koymadı; aynı dosyayı yeniden göndermek işe yaramaz. */
+export const REDDEDILDI = "reddedildi";
+
 export const GENEL_DURUM_ADI: Record<GenelDurum, string> = {
   taslak: "Taslak",
   onay_bekliyor: "Onayını bekliyor",

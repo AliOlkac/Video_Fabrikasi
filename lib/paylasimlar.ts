@@ -8,7 +8,8 @@ import { yeniKimlik } from "./kimlik";
 import { markalariGetir } from "./markalar";
 import { metinSorunlari, metniDuzenle } from "./metin";
 import { olayYaz, type Kim } from "./olay";
-import { genelDurum, type GenelDurum } from "./paylasim-durumu";
+import { onayGerekirMi, yoneticiDurdurmus } from "./onay-kurali";
+import { EN_COK_GECIKME_MS, genelDurum, REDDEDILDI, type GenelDurum } from "./paylasim-durumu";
 import { yayinIzniEksik } from "./platformlar/meta";
 import { TIKTOK_GIZLILIKLERI, YOUTUBE_GIZLILIKLERI, YOUTUBE_KATEGORILERI } from "./platformlar/secenekler";
 import { PLATFORM_ADI, PLATFORMLAR, type HedefAyarlari } from "./platformlar/tipler";
@@ -130,11 +131,6 @@ export async function paylasimlariGetir(s: { gorunum?: Gorunum; markaId?: string
 
 /* ---- Denetim ---- */
 
-/** Marka kuralı: hesaplardan birinin markası onay istiyorsa paylaşımın tamamı onaya gider. */
-function onayGerekliMi(hesaplar: HesapGorunum[], markalar: Marka[]): boolean {
-  return hesaplar.some((h) => markalar.find((m) => m.id === h.markaId)?.onayGerekli ?? true);
-}
-
 const TEMEL_AYARLAR: Record<HesapGorunum["platform"], HedefAyarlari> = {
   youtube: { gizlilik: "public", kategori: "22", dil: "tr" },
   tiktok: { mod: "taslak" },
@@ -184,8 +180,11 @@ export type Denetim = { hatalar: string[]; uyarilar: string[] };
 
 type DenetlenecekHedef = Pick<Hedef, "baslik" | "aciklama" | "etiketler" | "ayarlar"> & { hesap: HesapGorunum };
 
-/** Yayından önce yakalanabilecek bütün sorunlar tek seferde toplanır. */
-export function denetle(video: Video, hedefler: DenetlenecekHedef[]): Denetim {
+/**
+ * Yayından önce yakalanabilecek bütün sorunlar tek seferde toplanır.
+ * @param yumusak Bu hesaptaki sorun şimdilik yalnızca uyarıdır; onaylanırken yeniden denetlenir.
+ */
+export function denetle<T extends DenetlenecekHedef>(video: Video, hedefler: T[], yumusak: (h: T) => boolean = () => false): Denetim {
   const d: Denetim = { hatalar: [], uyarilar: [] };
   if (video.durum === "yukleniyor") d.hatalar.push("Video henüz yüklenmedi.");
   else if (video.durum === "hata") d.hatalar.push(`Video kullanılamıyor: ${video.hata ?? "dosya bozuk"}`);
@@ -193,15 +192,17 @@ export function denetle(video: Video, hedefler: DenetlenecekHedef[]): Denetim {
   if (hedefler.length === 0) d.hatalar.push("En az bir hesap seçilmeli.");
   for (const h of hedefler) {
     const bas = `${PLATFORM_ADI[h.hesap.platform]} (${h.hesap.ad}): `;
-    if (h.hesap.durum === "kapali") d.hatalar.push(`${bas}Bu hesap panelden kaldırılmış.`);
-    if (h.hesap.durum === "yeniden_bagla") d.hatalar.push(`${bas}Hesabın izni düşmüş. Panelde Hesaplar sayfasından yeniden bağla.`);
+    const hata = (mesaj: string) => (yumusak(h) ? d.uyarilar.push(`${bas}Yayından önce düzeltilmeli. ${mesaj}`) : d.hatalar.push(bas + mesaj));
+    if (h.hesap.durum === "kapali") hata("Bu hesap panelden kaldırılmış.");
+    if (h.hesap.durum === "yeniden_bagla") hata("Hesabın izni düşmüş. Panelde Hesaplar sayfasından yeniden bağla.");
     else if (h.hesap.baglantiTuru === "api") {
       const eksik = yayinIzniEksik(h.hesap.platform, h.hesap.kapsamlar);
-      if (eksik.length) d.hatalar.push(`${bas}Meta jetonunda yayın izni yok (${eksik.join(", ")}). Panelde Kurulum sayfasından bu izinle yeni jeton üretilmeli.`);
+      if (eksik.length) hata(`Meta jetonunda yayın izni yok (${eksik.join(", ")}). Panelde Kurulum sayfasından bu izinle yeni jeton üretilmeli.`);
     }
-    for (const m of ayarSorunlari(h.hesap, h.ayarlar)) d.hatalar.push(bas + m);
+    for (const m of ayarSorunlari(h.hesap, h.ayarlar)) hata(m);
     for (const s of [...metinSorunlari(h.hesap.platform, h), ...videoSorunlari(h.hesap.platform, video, h.hesap)]) {
-      (s.tur === "hata" ? d.hatalar : d.uyarilar).push(bas + s.mesaj);
+      if (s.tur === "hata") hata(s.mesaj);
+      else d.uyarilar.push(bas + s.mesaj);
     }
   }
   return d;
@@ -224,17 +225,73 @@ function zamaniDenetle(zaman: Date | null): void {
   if (zaman.getTime() > Date.now() + 366 * 86_400_000) throw new IsKurali("Yayın saati en fazla bir yıl sonrası olabilir.");
 }
 
+/** Vazgeçilmiş ama videosu platforma gitmiş hedef: video orada olabilir. */
+const IZ_BIRAKMIS = sql`(${sema.hedefler.durum} = 'iptal' and ${sema.hedefler.adim} ->> 'gitti' = 'true')`;
+
+/** Aynı videonun aynı hesaptaki diğer kaydı için tek cümle; hem Claude hem yönetici bunu görür. */
+function oncekiCumlesi(o: { hedef: HedefDurumu; bitti: Date | null }, dilim: string): string {
+  switch (o.hedef) {
+    case "yayinda":
+      return `bu video zaten yayınlandı${o.bitti ? ` (${cumledeZaman(o.bitti, dilim)})` : ""}`;
+    case "gelen_kutusunda":
+      return "bu video TikTok gelen kutusunda paylaşılmayı bekliyor";
+    case "belirsiz":
+    case "iptal":
+      return "bu video daha önce gönderildi, yayınlanmış olabilir";
+    default:
+      return "bu video için bekleyen bir paylaşım zaten var";
+  }
+}
+
+/**
+ * Onay kartlarında gösterilir: bu paylaşımdaki video aynı hesapta daha önce
+ * yayınlandı mı ya da başka bir paylaşımla sırada mı?
+ */
+export async function oncekiYayinlar(paylasimlar: PaylasimTam[], dilim: string): Promise<Map<string, string[]>> {
+  const sonuc = new Map<string, string[]>();
+  const hepsi = paylasimlar.flatMap((p) => p.hedefler.filter((h) => DEGISEBILIR.includes(h.durum)).map((h) => ({ p, h })));
+  if (!hepsi.length) return sonuc;
+  const db = await veritabani();
+  const p = sema.paylasimlar;
+  const h = sema.hedefler;
+  const kayitlar = await db
+    .select({ id: p.id, ad: p.ad, videoId: p.videoId, hesapId: h.hesapId, hedef: h.durum, bitti: h.bitti })
+    .from(h)
+    .innerJoin(p, eq(p.id, h.paylasimId))
+    .where(
+      and(
+        inArray(p.videoId, [...new Set(paylasimlar.map((x) => x.videoId))]),
+        inArray(h.hesapId, [...new Set(hepsi.map((x) => x.h.hesapId))]),
+        or(and(ne(p.durum, "iptal"), ne(h.durum, "iptal")), IZ_BIRAKMIS),
+      ),
+    )
+    .limit(500);
+  for (const x of hepsi) {
+    for (const k of kayitlar) {
+      if (k.id === x.p.id || k.videoId !== x.p.videoId || k.hesapId !== x.h.hesapId) continue;
+      sonuc.set(x.p.id, [...(sonuc.get(x.p.id) ?? []), `${PLATFORM_ADI[x.h.platform]} (${x.h.hesap.ad}): ${oncekiCumlesi(k, dilim)}.`]);
+    }
+  }
+  return sonuc;
+}
+
 /**
  * Aynı videonun aynı hesaba ikinci kez gitmesini ve saat çakışmasını yakalar.
  * Video satırını işlem bitene kadar kilitler: aynı anda gelen iki istek birbirini
  * görmeden aynı paylaşımı iki kez açamaz.
+ *
+ * @param y.yeniler Aynı videonun aranacağı hesaplar; verilmezse hepsi
  */
-async function cakismalar(tx: Islem, y: { videoId: string; hesaplar: HesapGorunum[]; zaman: Date | null; haricId?: string; tekrarIzni?: boolean }, dilim: string): Promise<Denetim> {
+async function cakismalar(
+  tx: Islem,
+  y: { videoId: string; hesaplar: HesapGorunum[]; yeniler?: Set<string>; zaman: Date | null; haricId?: string; tekrarIzni?: boolean; kim: Kim },
+  dilim: string,
+): Promise<Denetim> {
   await tx.select({ id: sema.videolar.id }).from(sema.videolar).where(eq(sema.videolar.id, y.videoId)).for("no key update");
   const p = sema.paylasimlar;
   const h = sema.hedefler;
   const digerleri = await tx
-    .select({ id: p.id, ad: p.ad, durum: p.durum, zaman: p.zaman, videoId: p.videoId, hesapId: h.hesapId, hedef: h.durum, bitti: h.bitti })
+    .select({ id: p.id, ad: p.ad, zaman: p.zaman, videoId: p.videoId, hesapId: h.hesapId, hedef: h.durum, bitti: h.bitti })
     .from(h)
     .innerJoin(p, eq(p.id, h.paylasimId))
     .where(
@@ -243,10 +300,15 @@ async function cakismalar(tx: Islem, y: { videoId: string; hesaplar: HesapGorunu
           h.hesapId,
           y.hesaplar.map((x) => x.id),
         ),
-        ne(p.durum, "iptal"),
-        ne(h.durum, "iptal"),
         y.haricId ? ne(p.id, y.haricId) : undefined,
-        sql`(${p.videoId} = ${y.videoId} or ${p.zaman} between ${new Date((y.zaman?.getTime() ?? 0) - 30 * 60_000)} and ${new Date((y.zaman?.getTime() ?? 0) + 30 * 60_000)})`,
+        or(
+          and(
+            ne(p.durum, "iptal"),
+            ne(h.durum, "iptal"),
+            sql`(${p.videoId} = ${y.videoId} or ${p.zaman} between ${new Date((y.zaman?.getTime() ?? 0) - 30 * 60_000)} and ${new Date((y.zaman?.getTime() ?? 0) + 30 * 60_000)})`,
+          ),
+          and(eq(p.videoId, y.videoId), IZ_BIRAKMIS),
+        ),
       ),
     );
   const d: Denetim = { hatalar: [], uyarilar: [] };
@@ -254,8 +316,10 @@ async function cakismalar(tx: Islem, y: { videoId: string; hesaplar: HesapGorunu
     const hesap = y.hesaplar.find((x) => x.id === o.hesapId)!;
     const bas = `${PLATFORM_ADI[hesap.platform]} (${hesap.ad}): `;
     if (o.videoId === y.videoId) {
-      const nerede = o.hedef === "yayinda" ? `bu video zaten yayınlandı${o.bitti ? ` (${cumledeZaman(o.bitti, dilim)})` : ""}` : "bu video için bekleyen bir paylaşım zaten var";
-      (y.tekrarIzni ? d.uyarilar : d.hatalar).push(`${bas}${nerede}: "${o.ad}" (${o.id}).`);
+      if (y.yeniler && !y.yeniler.has(o.hesapId)) continue;
+      const cumle = `${bas}${oncekiCumlesi(o, dilim)}: "${o.ad}" (${o.id}).`;
+      if (y.tekrarIzni) d.uyarilar.push(cumle);
+      else d.hatalar.push(y.kim.kim === "claude" ? `${cumle} Kullanıcı ikinci kez yayınlamayı açıkça istediyse tekrar_izni: true ver.` : cumle);
     } else {
       d.uyarilar.push(`${bas}aynı saatlerde başka bir paylaşım var: "${o.ad}", ${cumledeZaman(o.zaman!, dilim)}.`);
     }
@@ -292,6 +356,7 @@ const TEMIZ_HEDEF = {
   kilitBitis: null,
   hata: null,
   hataKodu: null,
+  hataTeknik: null,
   uyari: null,
 };
 
@@ -304,7 +369,12 @@ export type YeniPaylasim = {
   taslak?: boolean;
   /** Aynı video aynı hesaba bilerek ikinci kez gönderiliyor */
   tekrarIzni?: boolean;
+  /** Claude, onay istemeyen markada saat vermeden yayınlayacağını biliyor */
+  hemen?: boolean;
 };
+
+const HEMEN_MI =
+  "Bu marka onay beklemiyor ve saat verilmedi: paylaşım hemen yayınlanır, geri alınamaz. Kullanıcı hemen yayınlamanı açıkça istediyse hemen: true ver; istemediyse bir saat belirle ya da taslak olarak sakla.";
 
 export type Sonuc = { paylasim: PaylasimTam; uyarilar: string[] };
 
@@ -330,15 +400,17 @@ export async function paylasimOlustur(y: YeniPaylasim, kim: Kim): Promise<Sonuc>
   let d = denetle(video, hazir);
   if (y.taslak) d = taslakIcin(d, hazir.length);
 
-  const kuralsiz = !y.taslak && !onayGerekliMi(hesaplar, markalar);
   const id = yeniKimlik("pay");
-  await db.transaction(async (tx) => {
+  const kuralsiz = await db.transaction(async (tx) => {
+    const idler = hesaplar.map((h) => h.id);
     if (hesaplar.length) {
-      const c = await cakismalar(tx, { videoId: video.id, hesaplar, zaman, tekrarIzni: y.tekrarIzni }, dilim);
+      const c = await cakismalar(tx, { videoId: video.id, hesaplar, zaman, tekrarIzni: y.tekrarIzni, kim }, dilim);
       d.hatalar.push(...c.hatalar);
       d.uyarilar.push(...c.uyarilar);
     }
     hataVarsaAt(d);
+    const kuralsiz = !y.taslak && !(await onayGerekirMi(tx, idler)) && !(kim.kim === "claude" && (await yoneticiDurdurmus(tx, video.id, idler)));
+    if (kuralsiz && !zaman && kim.kim === "claude" && !y.hemen) throw new IsKurali(HEMEN_MI);
     await tx.insert(sema.paylasimlar).values({
       id,
       videoId: video.id,
@@ -352,6 +424,7 @@ export async function paylasimOlustur(y: YeniPaylasim, kim: Kim): Promise<Sonuc>
       ...(kuralsiz ? { onaylandi: new Date(), onaylayan: "marka_kurali" as const } : {}),
     });
     await tx.insert(sema.hedefler).values(hazir.map(({ hesap, ...h }) => ({ id: yeniKimlik("hdf"), paylasimId: id, hesapId: hesap.id, platform: hesap.platform, ...h })));
+    return kuralsiz;
   });
   const paylasim = (await paylasimGetir(id))!;
   await olayYaz({
@@ -376,6 +449,8 @@ export type PaylasimDegisikligi = {
   /** Taslağı ya da düzeltilen paylaşımı onaya gönder */
   gonder?: boolean;
   tekrarIzni?: boolean;
+  /** bkz. `YeniPaylasim.hemen` */
+  hemen?: boolean;
 };
 
 /**
@@ -392,6 +467,10 @@ export async function paylasimGuncelle(id: string, surum: number, y: PaylasimDeg
   const uyarilar = await db.transaction(async (tx) => {
     const { p, hedefler } = await kilitle(tx, id, surum);
     if (p.durum === "iptal") throw new IsKurali("Bu paylaşım iptal edilmiş; değiştirilemez. Yenisini hazırla.");
+    const yoneticide = p.durum === "onay_bekliyor" || p.durum === "duzeltme";
+    if (kim.kim === "claude" && yoneticide && y.gonder === false) {
+      throw new IsKurali("Bu paylaşım yöneticinin önünde; taslağa geri alınamaz. Kullanıcı vazgeçtiyse paylasim_iptal kullan.");
+    }
     if (hedefler.some((h) => h.durum === "yayinlaniyor")) throw new IsKurali("Bu paylaşım şu anda yayınlanıyor. Bitince yeniden dene.");
     const acik = hedefler.filter((h) => DEGISEBILIR.includes(h.durum));
     if (acik.length === 0 && !y.hedefler?.length) throw new IsKurali("Bu paylaşım yayınlanmış; artık değiştirilemez.");
@@ -405,7 +484,8 @@ export async function paylasimGuncelle(id: string, surum: number, y: PaylasimDeg
     const cikar = new Set(y.cikar ?? []);
     for (const hesapId of cikar) {
       const h = hedefler.find((x) => x.hesapId === hesapId);
-      if (h && !DEGISEBILIR.includes(h.durum)) throw new IsKurali("Yayınlanmış bir hesap paylaşımdan çıkarılamaz.");
+      if (!h) throw new IsKurali(`Çıkarılmak istenen hesap (${hesapId}) bu paylaşımda yok.`);
+      if (!DEGISEBILIR.includes(h.durum)) throw new IsKurali("Yayınlanmış bir hesap paylaşımdan çıkarılamaz.");
     }
     for (const g of y.hedefler ?? []) {
       const h = hedefler.find((x) => x.hesapId === g.hesapId);
@@ -433,14 +513,20 @@ export async function paylasimGuncelle(id: string, surum: number, y: PaylasimDeg
     });
     const dokunulmayan = acik.filter((h) => !cikar.has(h.hesapId) && !degisen.some((x) => x.hesap.id === h.hesapId)).map((h) => ({ ...h, hesap: hesaplar.find((x) => x.id === h.hesapId)! }));
     const kalan = [...dokunulmayan, ...degisen.filter((x) => !cikar.has(x.hesap.id))];
+    const videoDegisti = videoId !== p.videoId;
+    const taslaktanCikiyor = p.durum === "taslak" && y.gonder === true;
 
-    let d = denetle(video, kalan);
+    // Dokunulmayan bir hesaptaki sorun (izni düşmüş, kaldırılmış) saati ya da başka hesabın metnini düzeltmeyi engellemez.
+    const dokunulmadi = new Set(videoDegisti || taslaktanCikiyor ? [] : dokunulmayan.map((h) => h.hesapId));
+    let d = denetle(video, kalan, (h) => dokunulmadi.has(h.hesap.id));
     if (baslamis && kalan.length === 0) d.hatalar = d.hatalar.filter((h) => h !== "En az bir hesap seçilmeli.");
     if (p.durum === "taslak" && !y.gonder) d = taslakIcin(d, kalan.length);
     const zaman = y.zaman !== undefined ? y.zaman : p.zaman;
     const yeniHesaplar = degisen.filter((x) => !x.eski || x.eski.durum === "iptal").map((x) => x.hesap);
-    if (yeniHesaplar.length || y.zaman !== undefined || y.videoId) {
-      const c = await cakismalar(tx, { videoId, hesaplar: kalan.map((x) => x.hesap), zaman, haricId: id, tekrarIzni: y.tekrarIzni }, dilim);
+    if (yeniHesaplar.length || y.zaman !== undefined || videoDegisti) {
+      // Aynı video yalnızca yeni hesaplarda aranır: izin verilmiş bir tekrarın saati değişirken yeniden sorulmaz.
+      const yeniler = videoDegisti ? undefined : new Set(yeniHesaplar.map((h) => h.id));
+      const c = await cakismalar(tx, { videoId, hesaplar: kalan.map((x) => x.hesap), yeniler, zaman, haricId: id, tekrarIzni: y.tekrarIzni, kim }, dilim);
       d.hatalar.push(...c.hatalar);
       d.uyarilar.push(...c.uyarilar);
     }
@@ -451,10 +537,12 @@ export async function paylasimGuncelle(id: string, surum: number, y: PaylasimDeg
     let onay: Pick<Paylasim, "onaylandi" | "onaylayan"> = { onaylandi: p.onaylandi, onaylayan: p.onaylayan };
     if (kim.kim === "claude") {
       const gonder = y.gonder ?? p.durum !== "taslak";
+      const idler = kalanHesaplar.map((h) => h.id);
       if (!gonder) durum = "taslak";
-      // Yöneticinin geri gönderdiği paylaşım, marka kuralı ne derse desin önce ona geri gelir.
-      else if (p.durum === "duzeltme" || onayGerekliMi(kalanHesaplar, markalar)) durum = "onay_bekliyor";
+      // Yöneticinin önündeki ya da geri gönderdiği paylaşım, marka kuralı ne derse desin yine ondan geçer.
+      else if (yoneticide || (await onayGerekirMi(tx, idler)) || (await yoneticiDurdurmus(tx, videoId, idler))) durum = "onay_bekliyor";
       else durum = "onaylandi";
+      if (durum === "onaylandi" && !zaman && !y.hemen && (p.durum !== "onaylandi" || y.zaman === null)) throw new IsKurali(HEMEN_MI);
       onay = durum === "onaylandi" ? { onaylandi: new Date(), onaylayan: "marka_kurali" } : { onaylandi: null, onaylayan: null };
     } else if (y.gonder && p.durum !== "onaylandi") {
       durum = "onay_bekliyor";
@@ -466,7 +554,6 @@ export async function paylasimGuncelle(id: string, surum: number, y: PaylasimDeg
     if (cikar.size) {
       await tx.delete(sema.hedefler).where(and(eq(sema.hedefler.paylasimId, id), inArray(sema.hedefler.hesapId, [...cikar])));
     }
-    const videoDegisti = videoId !== p.videoId;
     for (const x of degisen) {
       if (cikar.has(x.hesap.id)) continue;
       const alanlar = { baslik: x.baslik, aciklama: x.aciklama, etiketler: x.etiketler, ayarlar: x.ayarlar };
@@ -529,7 +616,6 @@ export async function paylasimGuncelle(id: string, surum: number, y: PaylasimDeg
  * bakıp yenisini onaylamış olmaz. Yayın sürerken kapak değişmez.
  */
 export async function kapakDegistir(videoId: string, adres: string, kim: Kim): Promise<{ video: Video; onayaDonen: string[] }> {
-  const [markalar, hesaplar] = await Promise.all([markalariGetir(), hesaplariGetir({ kapaliDahil: true })]);
   const donen: { id: string; ad: string }[] = [];
   const video = await kapakAdresten(videoId, adres, async (yaz) => {
     const db = await veritabani();
@@ -544,15 +630,8 @@ export async function kapakDegistir(videoId: string, adres: string, kim: Kim): P
         if (p.durum === "iptal") continue;
         if (hedefler.some((h) => h.durum === "yayinlaniyor")) throw new IsKurali(`Bu video şu anda yayınlanıyor ("${p.ad}"); kapağı yayın bitince değiştir.`);
         if (p.durum === "onaylandi") {
-          const cikacak = hedefler.filter((h) => DEGISEBILIR.includes(h.durum));
-          if (
-            !cikacak.length ||
-            !onayGerekliMi(
-              cikacak.map((h) => hesaplar.find((x) => x.id === h.hesapId)!),
-              markalar,
-            )
-          )
-            continue;
+          const cikacak = hedefler.filter((h) => DEGISEBILIR.includes(h.durum)).map((h) => h.hesapId);
+          if (!cikacak.length || !(await onayGerekirMi(tx, cikacak))) continue;
           await tx
             .update(sema.hedefler)
             .set({ ...TEMIZ_HEDEF, basladi: null, guncellendi: new Date() })
@@ -700,6 +779,16 @@ export async function hedefiYenidenDene(hedefId: string, kim: Kim): Promise<Payl
       throw new IsKurali("Bu videonun çıkıp çıkmadığı belli değil. İkinci kez yayınlanmaması için yönetici hesaba bakıp panelden karar vermeli.");
     }
     if (h.durum !== "hata" && h.durum !== "belirsiz") throw new IsKurali("Yalnızca yayınlanamayan hesaplar yeniden denenebilir.");
+    if (kim.kim === "claude") {
+      if (h.hataKodu === REDDEDILDI) {
+        throw new IsKurali("Platform bu videoyu alıp yayına koymadı; aynı dosya yeniden gönderilmez. Nedenini kullanıcıya söyle, düzeltilmiş videoyla yeni bir paylaşım hazırla.");
+      }
+      // Kural sonradan değişmiş ya da saati çoktan geçmiş olabilir; o zaman karar yöneticinindir.
+      const gecikti = Date.now() - (p.zaman ?? p.onaylandi ?? p.olusturuldu).getTime() > EN_COK_GECIKME_MS;
+      if ((p.onaylayan !== "yonetici" || gecikti) && (await onayGerekirMi(tx, [h.hesapId]))) {
+        throw new IsKurali("Bu paylaşım habersiz yayınlanmasın diye yeniden denemeyi yönetici panelden başlatmalı.");
+      }
+    }
     const [video] = await tx.select().from(sema.videolar).where(eq(sema.videolar.id, p.videoId)).limit(1);
     hataVarsaAt(denetle(video!, [{ ...h, hesap: hesaplar.find((x) => x.id === h.hesapId)! }]));
     await tx
@@ -753,6 +842,7 @@ export async function hedefiTamamla(hedefId: string, baglanti?: string): Promise
         sonraki: null,
         hata: null,
         hataKodu: null,
+        hataTeknik: null,
         ...(adres ? { baglanti: adres } : {}),
         guncellendi: new Date(),
       })
@@ -780,6 +870,8 @@ export async function hedeftenVazgec(hedefId: string): Promise<PaylasimTam> {
       .where(eq(sema.paylasimlar.id, id));
   });
   const paylasim = (await paylasimGetir(id))!;
+  const h = paylasim.hedefler.find((x) => x.id === hedefId)!;
+  await olayYaz({ kim: "yonetici", tur: "hesaptan_vazgecildi", metin: `Bu hesaptan vazgeçtin: ${paylasim.ad}, ${PLATFORM_ADI[h.platform]} (${h.hesap.ad})`, paylasimId: id, hesapId: h.hesapId });
   // Sürüm arttığı için eski zamanlayıcı çekilir; süren işler yenisine geçer.
   if (paylasim.durum === "onaylandi" && paylasim.hedefler.some((h) => h.durum === "bekliyor" || h.durum === "yayinlaniyor")) {
     await yayiniBaslat(paylasim);

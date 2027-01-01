@@ -177,9 +177,14 @@ export const hedefler = pgTable(
     kilitBitis: zamanDamgasi("kilit_bitis"),
     hariciKimlik: text("harici_kimlik"),
     baglanti: text("baglanti"),
+    /** Video yayında ama yöneticinin bilmesi gereken bir şey var */
     uyari: text("uyari"),
+    /** Yönetici uyarıyı okudu; Masa'da bir daha gösterilmez. */
+    uyariGoruldu: boolean("uyari_goruldu").notNull().default(false),
     hataKodu: text("hata_kodu"),
     hata: text("hata"),
+    /** Platformun kendi sözleri, genelde İngilizce; yalnızca "Teknik bilgi" altında gösterilir. */
+    hataTeknik: text("hata_teknik"),
     basladi: zamanDamgasi("basladi"),
     bitti: zamanDamgasi("bitti"),
     istatistik: jsonb("istatistik").$type<Istatistik>(),

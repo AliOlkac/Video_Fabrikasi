@@ -117,6 +117,7 @@ const hesapNo = z.string().max(40).describe("Hesap numarası (hes_…), panel_du
 const markaAdi = z.string().max(80).describe("Markanın adı ya da numarası (mrk_…)");
 const sayfa = z.number().int().min(1).max(200).optional().describe("Sayfa numarası, 1'den başlar");
 const zaman = z.string().max(40).describe("Yayın saati, panelin saat diliminde: 2026-01-24T19:30");
+const hemen = z.boolean().optional().describe("Yalnızca onay istemeyen markada, saat vermeden hemen yayınlamak için true. Geri alınamaz; kullanıcı açıkça istemeden verme.");
 
 const METINLER = {
   baslik: z.string().max(1000).optional().describe("Yalnızca YouTube: başlık, en fazla 100 karakter"),
@@ -157,6 +158,9 @@ const sonraki = (p: PaylasimTam, o: Ortam): string => {
       return "Taslak olarak saklandı. Hazır olunca paylasim_guncelle ile onaya_gonder: true vererek onaya gönder.";
     case "planlandi":
       return `Bu markada onay istenmediği için onaylandı ve ${cumledeZaman(p.zaman!, o.dilim, o.simdi)} için sıraya alındı. Panelde: ${paylasimAdresi(o, p.id)}`;
+    case "sirada":
+    case "yayinlaniyor":
+      return `Bu markada onay istenmediği için yayın şimdi başlıyor; kullanıcıya bunu söyle. Sonucunu birkaç dakika sonra paylasim_durumu ile gör. Panelde: ${paylasimAdresi(o, p.id)}`;
     default:
       return `Durumunu paylasim_durumu ile izleyebilirsin. Panelde: ${paylasimAdresi(o, p.id)}`;
   }
@@ -481,7 +485,7 @@ export function araclariKur(server: McpServer, s: { arkada: Arkada; bekleMs?: nu
   ekle(server, "paylasim_hazirla", {
     baslik: "Paylaşım hazırla ve onaya gönder",
     aciklama:
-      "Bir videoyu seçilen hesaplar için, her hesaba ayrı metinle paylaşıma hazırlar ve yöneticinin onayına gönderir. Kendisi yayınlamaz: yönetici panelden onaylayınca saatinde çıkar. Metin sınırları burada denetlenir, hata varsa hepsi birden söylenir. Yanıttaki onay bağlantısını kullanıcıya ver. Prepare or schedule a post for YouTube, TikTok, Instagram, Facebook and submit it for approval.",
+      'Bir videoyu seçilen hesaplar için, her hesaba ayrı metinle paylaşıma hazırlar ve yöneticinin onayına gönderir; yönetici panelden onaylayınca saatinde çıkar. Yönetici bir marka için onayı kapattıysa (panel_durumu "onay istenmez" der) paylaşım sorulmadan saatinde yayınlanır. Metin sınırları burada denetlenir, hata varsa hepsi birden söylenir. Yanıttaki onay bağlantısını kullanıcıya ver. Prepare or schedule a post for YouTube, TikTok, Instagram, Facebook and submit it for approval.',
     girdi: z.strictObject({
       video: videoNo,
       hedefler: z
@@ -490,6 +494,7 @@ export function araclariKur(server: McpServer, s: { arkada: Arkada; bekleMs?: nu
         .max(40)
         .describe("Videonun gideceği hesaplar ve her birinin metni"),
       zaman: zaman.optional().describe("Yayın saati, panelin saat diliminde: 2026-01-24T19:30. Verilmezse onaylanır onaylanmaz yayınlanır."),
+      hemen,
       ad: z.string().max(120).optional().describe("Panelde görünecek kısa ad; verilmezse YouTube başlığı, o da yoksa videonun adı"),
       not: z.string().max(1000).optional().describe("Onay ekranında yöneticinin göreceği kısa not: neyi neden böyle yaptığın"),
       taslak: z.boolean().optional().describe("true: onaya göndermeden taslak olarak sakla"),
@@ -507,6 +512,7 @@ export function araclariKur(server: McpServer, s: { arkada: Arkada; bekleMs?: nu
           hedefler: g.hedefler.map(hedefGirdisi),
           taslak: g.taslak,
           tekrarIzni: g.tekrar_izni,
+          hemen: g.hemen,
         },
         kim,
       );
@@ -528,6 +534,7 @@ export function araclariKur(server: McpServer, s: { arkada: Arkada; bekleMs?: nu
         .describe("Metni değişecek ya da yeni eklenecek hesaplar. Listede olmayan hesap olduğu gibi kalır."),
       cikar: z.array(z.string().max(40)).max(40).optional().describe("Paylaşımdan çıkarılacak hesap numaraları"),
       zaman: zaman.nullable().optional().describe("Yeni yayın saati, panelin saat diliminde: 2026-01-24T19:30. null: onaylanınca hemen."),
+      hemen,
       video: videoNo.optional(),
       ad: z.string().max(120).optional(),
       not: z.string().max(1000).optional().describe("Yöneticinin onay ekranında göreceği kısa not: neyi değiştirdiğin"),
@@ -550,6 +557,7 @@ export function araclariKur(server: McpServer, s: { arkada: Arkada; bekleMs?: nu
           cikar: g.cikar,
           gonder: g.onaya_gonder,
           tekrarIzni: g.tekrar_izni,
+          hemen: g.hemen,
         },
         kim,
       );

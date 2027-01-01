@@ -4,6 +4,7 @@ import { HookConflictError } from "workflow/errors";
 import { sema, veritabani } from "../db/baglanti";
 import type { Paylasim } from "../db/sema";
 import { hataMetni } from "../hata";
+import { bekle } from "../platformlar/ortak";
 import { yayinAkisi } from "./akis";
 
 /**
@@ -24,14 +25,20 @@ export async function yayiniBaslat(p: Pick<Paylasim, "id" | "surum" | "zaman">, 
   const simdi = Date.now();
   const zaman = p.zaman?.getTime() ?? 0;
   if (zaman > simdi + KURMA_UFKU_MS) return false;
-  try {
-    await start(yayinAkisi, [p.id, p.surum, zaman > simdi ? zaman : null], {
-      hook: { token: `yayin:${p.id}:${p.surum}${kurtarma ? `:${kurtarma}` : ""}` },
-    });
-  } catch (hata) {
-    if (!HookConflictError.is(hata)) {
-      console.error("Zamanlayıcı kurulamadı:", p.id, hataMetni(hata));
-      return false;
+  for (let i = 0; ; i++) {
+    try {
+      await start(yayinAkisi, [p.id, p.surum, zaman > simdi ? zaman : null], {
+        hook: { token: `yayin:${p.id}:${p.surum}${kurtarma ? `:${kurtarma}` : ""}` },
+      });
+      break;
+    } catch (hata) {
+      // Bu sürümün zamanlayıcısı zaten kurulmuş
+      if (HookConflictError.is(hata)) break;
+      if (i >= 2) {
+        console.error("Zamanlayıcı kurulamadı:", p.id, hataMetni(hata));
+        return false;
+      }
+      await bekle(400 * 4 ** i);
     }
   }
   const db = await veritabani();

@@ -2,8 +2,9 @@
 
 import { alan, eylem, type EylemSonucu } from "@/lib/eylem";
 import { IsKurali } from "@/lib/hata";
-import { adaylariKaydet, baglamayiTamamla, eklileriYenile, elleHesapEkle, hesabiKapat, hesabiMarkayaBagla, hesapGetir, hesapGetirTam, metaHesaplariniBul, secimiOku, secimiSil } from "@/lib/hesaplar";
+import { adaylariKaydet, baglamayiTamamla, eklileriYenile, elleHesapEkle, hesabiKapat, hesapGetir, hesapGetirTam, metaHesaplariniBul, secimiOku, secimiSil } from "@/lib/hesaplar";
 import { markaBulYaDaEkle, markaGetir } from "@/lib/markalar";
+import { hesabiMarkayaBagla, onayaDonen } from "@/lib/onay-kurali";
 import { adayAnahtari, platformMu } from "@/lib/platformlar/tipler";
 import { hesabiKontrolEt } from "@/lib/yayin/supur";
 
@@ -53,8 +54,8 @@ export async function markasiniKaydet(form: FormData): Promise<EylemSonucu> {
   return eylem(async () => {
     const h = await hesapGetir(alan(form, "id"));
     if (!h) throw new IsKurali("Hesap bulunamadı.");
-    await hesabiMarkayaBagla(h.id, await markayiCoz(alan(form, "marka"), alan(form, "markaAdi")));
-    return "Marka kaydedildi.";
+    const donen = await hesabiMarkayaBagla(h.id, await markayiCoz(alan(form, "marka"), alan(form, "markaAdi")));
+    return `Marka kaydedildi.${onayaDonen(donen)}`;
   });
 }
 

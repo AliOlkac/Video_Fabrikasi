@@ -5,6 +5,7 @@ import { coz, ozet as ozetle, rastgele, SifreCozulemedi, sifrele } from "./guven
 import { IsKurali } from "./hata";
 import { yeniKimlik } from "./kimlik";
 import { olayYaz } from "./olay";
+import { kuraliGozdenGecir } from "./onay-kurali";
 import { BAGLANTI } from "./platformlar/kayit";
 import { metaAdaylari, metaJetonunuDenetle, metaJetonunuUzat, yayinIzniEksik, type JetonBilgisi } from "./platformlar/meta";
 import { PlatformHatasi, type Aday, type Uygulama } from "./platformlar/ortak";
@@ -82,6 +83,7 @@ export async function adaylariKaydet(secilen: { aday: Aday; markaId?: string | n
     sonuc.push(h!);
     await olayYaz({ kim: "yonetici", tur: "hesap_baglandi", metin: `${PLATFORM_ADI[aday.platform]} hesabı bağlandı: ${aday.ad}`, hesapId: h!.id });
   }
+  if (secilen.some((s) => s.markaId)) await kuraliGozdenGecir();
   return sonuc;
 }
 
@@ -132,12 +134,8 @@ export async function elleHesapEkle(y: { platform: Platform; ad: string; markaId
     })
     .returning(gorunen);
   await olayYaz({ kim: "yonetici", tur: "hesap_eklendi", metin: `${PLATFORM_ADI[y.platform]} hesabı elle paylaşım için eklendi: ${temiz}`, hesapId: h!.id });
+  if (y.markaId) await kuraliGozdenGecir();
   return h!;
-}
-
-export async function hesabiMarkayaBagla(id: string, markaId: string | null): Promise<void> {
-  const db = await veritabani();
-  await db.update(sema.hesaplar).set({ markaId, guncellendi: new Date() }).where(eq(sema.hesaplar.id, id));
 }
 
 /** Hesabı panelden çıkarır ve anahtarlarını siler. Geçmiş paylaşımların kaydı kalır. */

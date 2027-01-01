@@ -39,7 +39,18 @@ type Oturum = { id: string; kaynak: Json; boyut: number; veri: Buffer; bitti: Js
 type TiktokGonderisi = { id: string; tur: "taslak" | "dogrudan"; boyut: number; parca: number; adet: number; veri: Buffer; bilgi: Json; durum: string };
 type Kapsayici = { id: string; hesap: string; alanlar: Json; veri: Buffer; kalanSorgu: number; durum: string; aciklama: string };
 export type InstagramGonderisi = { id: string; hesap: string; metin: string; zaman: string; kapsayici: Kapsayici };
-type FacebookVideosu = { id: string; sayfa: string; tur: "reels" | "video"; veri: Buffer; boyut: number; metin: string; durum: string; yayinSayisi: number; alanlar: Json };
+type FacebookVideosu = {
+  id: string;
+  sayfa: string;
+  tur: "reels" | "video";
+  veri: Buffer;
+  boyut: number;
+  metin: string;
+  yayinSayisi: number;
+  /** Kaç soruş daha "işleniyor" denecek */
+  kalanIsleme: number;
+  alanlar: Json;
+};
 
 const UYGULAMA = {
   google: ["123456-deneme.apps.googleusercontent.com", "google-sir-google-sir-google-sir"],
@@ -70,6 +81,12 @@ export class SahteDunya {
     /** Yüklenen videonun gerçekte alacağı görünürlük; null = istenen */
     zorlaGizlilik: null as string | null,
     islemDurumu: "succeeded",
+    /** "rejected" ya da "failed": YouTube yüklenen videoyu sonradan geri çevirir. */
+    yuklemeDurumu: "processed",
+    redNedeni: null as string | null,
+    /** Kanal telefonla doğrulanmamışsa özel kapak kabul edilmez. */
+    kapakIzni: true,
+    kapaklar: new Map<string, { veri: Buffer; tur: string }>(),
     yenilemeOmru: null as number | null,
   };
   tiktok = {
@@ -107,6 +124,12 @@ export class SahteDunya {
     adrestenCeker: true,
     videolar: new Map<string, FacebookVideosu>(),
     oturumlar: new Map<string, string>(),
+    /** Yayınla isteğinden sonra Facebook kaç soruş boyunca "işleniyor" desin? */
+    islemeSorgusu: 0,
+    /** Facebook'un videoyu geri çevirdiği aşama. belge: Meta belgesindeki örnek, aşama "başlamadı" görünürken hata verir. */
+    geriCeviren: null as "isleme" | "yayin" | "belge" | null,
+    /** Facebook yayınla isteğine bu kadar kez "tamam" der ama hiçbir şey başlatmaz. */
+    bosTamam: 0,
   };
 
   private sayac = 0;
@@ -398,7 +421,11 @@ export class SahteDunya {
             ? [
                 {
                   id: v.id,
-                  status: { uploadStatus: "processed", privacyStatus: this.youtube.zorlaGizlilik ?? (v.kaynak.status as Json).privacyStatus },
+                  status: {
+                    uploadStatus: this.youtube.yuklemeDurumu,
+                    ...(this.youtube.redNedeni ? { rejectionReason: this.youtube.redNedeni } : {}),
+                    privacyStatus: this.youtube.zorlaGizlilik ?? (v.kaynak.status as Json).privacyStatus,
+                  },
                   statistics: { viewCount: "1234", likeCount: "56", commentCount: "7" },
                   processingDetails: { processingStatus: this.youtube.islemDurumu },
                 },
@@ -445,6 +472,16 @@ export class SahteDunya {
         return { durum: 200, veri: o.bitti };
       }
       return { durum: 308, veri: "", basliklar: o.veri.byteLength ? { range: `bytes=0-${o.veri.byteLength - 1}` } : {} };
+    }
+    if (i.yol === "/upload/youtube/v3/thumbnails/set" && i.yontem === "POST") {
+      const video = this.youtube.videolar.find((x) => x.id === i.sorgu.get("videoId"));
+      const tur = String(i.basliklar["content-type"]);
+      if (!video) return hata(404, "videoNotFound");
+      if (!/^image\/(jpeg|png)$/.test(tur)) this.ihlaller.push(`YouTube: kapak türü geçersiz: ${tur}`);
+      if (i.govde.byteLength > 2_000_000) this.ihlaller.push("YouTube: kapak 2 MB'tan büyük");
+      if (!this.youtube.kapakIzni) return hata(403, "forbidden");
+      this.youtube.kapaklar.set(video.id, { veri: i.govde, tur });
+      return { durum: 200, veri: { items: [{}] } };
     }
     this.ihlaller.push(`Bilinmeyen YouTube isteği: ${i.yontem} ${i.yol}`);
     return hata(404, "notFound");
@@ -667,23 +704,25 @@ export class SahteDunya {
         if (jeton !== sayfa.jeton) this.ihlaller.push("Facebook: sayfa jetonu yerine başka jeton kullanıldı");
         if (i.alan("upload_phase") === "start") {
           const id = this.no("5500");
-          this.meta.videolar.set(id, { id, sayfa: kimlik, tur: "reels", veri: Buffer.alloc(0), boyut: 0, metin: "", durum: "uploading", yayinSayisi: 0, alanlar: {} });
+          this.meta.videolar.set(id, { id, sayfa: kimlik, tur: "reels", veri: Buffer.alloc(0), boyut: 0, metin: "", yayinSayisi: 0, kalanIsleme: 0, alanlar: {} });
           return { durum: 200, veri: { video_id: id, upload_url: `https://rupload.facebook.com/video-upload/v27.0/${id}` } };
         }
         const v = this.meta.videolar.get(i.alan("video_id") ?? "");
         if (!v || v.veri.byteLength === 0 || v.veri.byteLength !== v.boyut) return hata(400, 6000, "Video not uploaded", { error_subcode: 1363130 });
         if (i.alan("video_state") !== "PUBLISHED") this.ihlaller.push("Facebook: video_state PUBLISHED değil");
-        v.yayinSayisi += 1;
-        v.durum = "ready";
-        v.metin = i.alan("description") ?? "";
-        v.alanlar = Object.fromEntries(new URLSearchParams(i.govde.toString("utf8")));
+        this.facebookYayinla(v, i.alan("description"), i);
         return { durum: 200, veri: { success: true, post_id: `p${v.id}` } };
       }
     }
     const v = this.meta.videolar.get(kimlik);
     if (v) {
       if (kenar === "likes" || kenar === "comments") return { durum: 200, veri: { data: [], summary: { total_count: kenar === "likes" ? 11 : 2 } } };
-      const yayinda = v.yayinSayisi > 0;
+      const aktarildi = v.boyut > 0 && v.veri.byteLength === v.boyut;
+      const isleniyor = v.yayinSayisi > 0 && v.kalanIsleme > 0;
+      if (isleniyor) v.kalanIsleme -= 1;
+      const ret = v.yayinSayisi > 0 && !isleniyor ? this.meta.geriCeviren : null;
+      const yayinda = v.yayinSayisi > 0 && !isleniyor && !ret;
+      const neden = { code: 1363008, message: "Resolution too low. Video must have a minimum resolution of 540p." };
       return {
         durum: 200,
         veri: {
@@ -692,10 +731,15 @@ export class SahteDunya {
           published: yayinda,
           views: 321,
           status: {
-            video_status: v.durum === "ready" ? "ready" : v.boyut && v.veri.byteLength === v.boyut ? "upload_complete" : "uploading",
-            uploading_phase: { status: v.boyut && v.veri.byteLength === v.boyut ? "complete" : "in_progress", bytes_transferred: v.veri.byteLength },
-            processing_phase: { status: yayinda ? "complete" : "not_started" },
-            publishing_phase: { status: yayinda ? "complete" : "not_started", ...(yayinda ? { publish_status: "published" } : {}) },
+            video_status: ret === "belge" ? "processing" : ret ? "error" : yayinda ? "ready" : isleniyor ? "processing" : aktarildi ? "upload_complete" : "uploading",
+            uploading_phase: { status: aktarildi ? "complete" : "in_progress", bytes_transferred: v.veri.byteLength },
+            processing_phase:
+              ret === "belge"
+                ? { status: "not_started", error: { message: neden.message } }
+                : ret === "isleme"
+                  ? { status: "error", errors: [neden] }
+                  : { status: yayinda || ret ? "complete" : isleniyor ? "in_progress" : "not_started" },
+            publishing_phase: ret === "yayin" ? { status: "error", errors: [neden] } : { status: yayinda ? "complete" : "not_started", ...(yayinda ? { publish_status: "published" } : {}) },
           },
         },
       };
@@ -719,7 +763,7 @@ export class SahteDunya {
       const id = this.no("6600");
       const oturum = this.no("oturum");
       const boyut = Number(alan.metin("file_size"));
-      this.meta.videolar.set(id, { id, sayfa: sayfa.id, tur: "video", veri: Buffer.alloc(0), boyut, metin: "", durum: "uploading", yayinSayisi: 0, alanlar: {} });
+      this.meta.videolar.set(id, { id, sayfa: sayfa.id, tur: "video", veri: Buffer.alloc(0), boyut, metin: "", yayinSayisi: 0, kalanIsleme: 0, alanlar: {} });
       this.meta.oturumlar.set(oturum, id);
       return { durum: 200, veri: { video_id: id, upload_session_id: oturum, start_offset: "0", end_offset: String(Math.min(PARCA, boyut)) } };
     }
@@ -739,11 +783,19 @@ export class SahteDunya {
       return { durum: 200, veri: { start_offset: String(v.veri.byteLength), end_offset: String(Math.min(v.veri.byteLength + PARCA, v.boyut)) } };
     }
     if (v.veri.byteLength !== v.boyut) return { durum: 400, veri: { error: { code: 6000, message: "Incomplete" } } };
-    v.yayinSayisi += 1;
-    v.durum = "ready";
-    v.metin = alan.metin("description") ?? "";
-    v.alanlar = Object.fromEntries(new URLSearchParams(i.govde.toString("utf8")));
+    this.facebookYayinla(v, alan.metin("description"), i);
     return { durum: 200, veri: { success: true } };
+  }
+
+  private facebookYayinla(v: FacebookVideosu, metin: string | null, i: Istek): void {
+    if (this.meta.bosTamam > 0) {
+      this.meta.bosTamam -= 1;
+      return;
+    }
+    v.yayinSayisi += 1;
+    v.kalanIsleme = this.meta.islemeSorgusu;
+    v.metin = metin ?? "";
+    v.alanlar = Object.fromEntries(new URLSearchParams(i.govde.toString("utf8")));
   }
 
   private metaYukleme(i: Istek): Yanit {

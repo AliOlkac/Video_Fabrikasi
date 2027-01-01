@@ -1,7 +1,7 @@
 import { parcaOku } from "../depo";
 import { tamMetin } from "../metin";
 import { altKodHatasi, graf, GRAF_VIDEO, kanit, metaHatasi, metayaAkit } from "./meta";
-import { bekle, dizi, istek, nesne, PlatformHatasi, sayi, yazi, YanitGelmedi, type YayinIsi, type YayinModulu, type YayinSonucu } from "./ortak";
+import { bekle, dizi, istek, nesne, PlatformHatasi, sayi, yazi, type YayinIsi, type YayinModulu, type YayinSonucu } from "./ortak";
 import { facebookReelsOlurMu } from "./video-kurallari";
 
 /**
@@ -20,30 +20,54 @@ type Adim = {
   /** Uzun video yükleme oturumu */
   oturum?: string;
   gonderilen?: number;
+  /** Uzun videoda Facebook'un sıradaki parça için istediği son */
+  parcaSonu?: number;
   aktarildi?: boolean;
-  /** Bitir isteği kaç kez ve en son ne zaman gönderildi */
+  /** Yayınla isteği kaç kez, ilk ve en son ne zaman gönderildi */
   basildi?: number;
+  ilkBasma?: number;
   basilma?: number;
+  /** bkz. `cikmisOlabilir` */
+  gitti?: true;
 };
 
 const EN_COK_BASMA = 2;
 const EN_BUYUK_PARCA = 48 * 1024 * 1024;
+/** Yayınla isteğinden sonra bu süre boyunca hiçbir kıpırtı yoksa istek ulaşmamış sayılır. */
+const ULASMADI_MS = 10 * 60_000;
+/** Facebook bu sürede bitiremezse yöneticiye sorulur; "Yayınlanıyor" yazısı günlerce durmaz. */
+const EN_COK_ISLEME_MS = 6 * 60 * 60_000;
 
 function tamAdres(adres: string | null): string | null {
   return adres?.startsWith("/") ? `https://www.facebook.com${adres}` : adres;
 }
 
+const TAMAM = ["complete", "completed"];
+
+/**
+ * Facebook videonun yükleme, işleme ve yayın aşamalarını ayrı ayrı bildirir.
+ * https://developers.facebook.com/docs/video-api/guides/reels-publishing
+ * "Yükleme tamamlandı" yayınla isteğinin ulaştığını göstermez.
+ */
 async function durumSor(is: YayinIsi, video: string) {
-  const v = await graf(video, "videonun durumunu verirken", { ...is, sorgu: { fields: "status,permalink_url,post_id" } });
+  const v = await graf(video, "videonun durumunu verirken", { ...is, sorgu: { fields: "status,permalink_url,published" } });
   const s = nesne(v.status);
-  const yukleme = nesne(s.uploading_phase);
-  const yayin = nesne(s.publishing_phase);
-  const asamalar = [yukleme, nesne(s.processing_phase), yayin];
+  const [yukleme, isleme, yayin] = [nesne(s.uploading_phase), nesne(s.processing_phase), nesne(s.publishing_phase)];
+  const asamalar = [yukleme, isleme, yayin];
+  const hal = (a: Record<string, unknown>) => yazi(a.status) ?? "";
+  const genel = yazi(s.video_status) ?? "";
+  const yayinHali = yazi(yayin.publish_status) ?? "";
   const hata = asamalar.flatMap((a) => dizi(a.errors))[0] ?? asamalar.map((a) => nesne(a.error)).find((h) => yazi(h.message));
+  // Yayın aşaması başlamadan gelen "published" yalnızca istenen durumu gösterebilir; video hazır olmadan sayılmaz.
+  const yayinlandi =
+    (TAMAM.includes(hal(yayin)) && (!yayinHali || yayinHali === "published")) ||
+    (genel === "ready" && (yayinHali === "published" || v.published === true || (!hal(yayin) && !yayinHali && v.published !== false)));
   return {
-    video: yazi(s.video_status) ?? "",
-    yayin: yazi(yayin.publish_status) ?? "",
-    aktarimBitti: ["complete", "completed"].includes(yazi(yukleme.status) ?? ""),
+    yayinlandi,
+    // Facebook hatayı, aşama hâlâ "başlamadı" ve video "işleniyor" görünürken de bildirebiliyor.
+    reddedildi: !yayinlandi && (Boolean(hata) || ["error", "upload_failed", "expired"].includes(genel) || yayinHali === "error" || asamalar.some((a) => hal(a) === "error")),
+    isleniyor: genel === "processing" || hal(isleme) === "in_progress" || hal(yayin) === "in_progress",
+    aktarimBitti: TAMAM.includes(hal(yukleme)),
     aktarilan: sayi(yukleme.bytes_transferred) ?? sayi(yukleme.bytes_transfered) ?? 0,
     hataKodu: sayi(hata?.code) ?? 0,
     hata: yazi(hata?.message),
@@ -51,58 +75,51 @@ async function durumSor(is: YayinIsi, video: string) {
   };
 }
 
-type Durum = Awaited<ReturnType<typeof durumSor>>;
-
-const reddedildiMi = (d: Durum) => ["error", "upload_failed", "expired"].includes(d.video) || d.yayin === "error";
-const alindiMi = (d: Durum) => d.yayin === "published" || ["processing", "ready", "upload_complete"].includes(d.video);
-
-function redHatasi(d: Durum): PlatformHatasi {
-  return altKodHatasi(d.hataKodu) ?? new PlatformHatasi(`Facebook videoyu işleyemedi${d.hata ? `: ${d.hata.slice(0, 200)}` : "."}`, { kod: "isleme", kalici: true });
-}
-
-/** Yayınlanana kadar durumu izler. */
-async function yayiniBekle(is: YayinIsi, video: string): Promise<YayinSonucu> {
-  for (;;) {
-    const d = await durumSor(is, video);
-    if (reddedildiMi(d)) {
-      await is.kaydet({}, "Facebook videoyu geri çevirdi");
-      throw redHatasi(d);
-    }
-    if (d.yayin === "published" || (d.video === "ready" && d.yayin === "")) {
-      return { tur: "bitti", durum: "yayinda", hariciKimlik: video, baglanti: d.baglanti };
-    }
-    if (is.kalanMs() < 45_000) return { tur: "bekle", saniye: 60, asama: "Facebook videoyu işliyor" };
-    await bekle(10_000);
-  }
-}
-
 /**
- * "Yayınla" isteğini gönderir. Yanıt kaybolursa körlemesine yeniden gönderilmez;
- * önce videonun durumuna bakılır.
+ * "Yayınla" isteğini gönderir ve video görünene kadar izler. Yanıt kaybolursa
+ * körlemesine yeniden gönderilmez, önce videonun durumuna bakılır. İkinci istek
+ * aynı video numarasını taşır; Facebook ondan ikinci bir video açmaz.
  */
-async function yayinIstegi(is: YayinIsi, adim: Adim, gonder: () => Promise<unknown>): Promise<YayinSonucu> {
-  const video = adim.video!;
-  if (adim.basilma) {
-    const d = await durumSor(is, video);
-    if (alindiMi(d) || reddedildiMi(d)) return yayiniBekle(is, video);
-    if ((adim.basildi ?? 0) >= EN_COK_BASMA) {
-      return {
-        tur: "belirsiz",
-        mesaj: "Facebook videoyu aldı ama yayınlandığını doğrulamadı. Sayfana bak: video varsa 'Yayınlandı' de, yoksa yeniden dene.",
-      };
+async function yayinIstegi(is: YayinIsi, ilk: Adim, gonder: () => Promise<unknown>): Promise<YayinSonucu> {
+  const video = ilk.video!;
+  let adim = ilk;
+  for (let tur = 0; ; tur++) {
+    if (adim.basilma) {
+      const d = await durumSor(is, video);
+      if (d.reddedildi) {
+        await is.kaydet({}, "Facebook videoyu geri çevirdi");
+        throw altKodHatasi(d.hataKodu) ?? new PlatformHatasi("Facebook videoyu işleyemedi.", { kod: "isleme", kalici: true, teknik: d.hata });
+      }
+      if (d.yayinlandi) return { tur: "bitti", durum: "yayinda", hariciKimlik: video, baglanti: d.baglanti };
+      const sabir = d.isleniyor ? Date.now() - (adim.ilkBasma ?? adim.basilma) < EN_COK_ISLEME_MS : Date.now() - adim.basilma < ULASMADI_MS;
+      if (sabir) {
+        // Kıpırtı yoksa fonksiyon boşuna açık tutulmaz; bir dakika sonra yeniden bakılır.
+        if (tur >= (d.isleniyor ? 18 : 6) || is.kalanMs() < 45_000) return { tur: "bekle", saniye: 60, asama: "Facebook videoyu işliyor" };
+        await bekle(10_000);
+        continue;
+      }
+      if (d.isleniyor || (adim.basildi ?? 0) >= EN_COK_BASMA) {
+        return {
+          tur: "belirsiz",
+          mesaj: "Facebook videoyu aldı ama yayınlandığını doğrulamadı. Sayfana bak: video varsa 'Yayınlandı' de, yoksa yeniden dene.",
+        };
+      }
+    }
+    const onceki = adim;
+    const simdi = Date.now();
+    adim = { ...adim, basildi: (adim.basildi ?? 0) + 1, ilkBasma: adim.ilkBasma ?? simdi, basilma: simdi, gitti: true };
+    await is.kaydet(adim, "Facebook'ta yayınlanıyor");
+    try {
+      await gonder();
+    } catch (hata) {
+      // İlk isteğe gelen kesin ret: video yayınlanmadı. Sonraki istekte ret, "zaten yayında" da demek olabilir; duruma bakılır.
+      if (!onceki.basilma && hata instanceof PlatformHatasi && hata.kalici) {
+        await is.kaydet(onceki);
+        throw hata;
+      }
+      return { tur: "bekle", saniye: 60, asama: "Facebook'un sonucu bekleniyor" };
     }
   }
-  await is.kaydet({ ...adim, basildi: (adim.basildi ?? 0) + 1, basilma: Date.now() }, "Facebook'ta yayınlanıyor");
-  try {
-    await gonder();
-  } catch (hata) {
-    if (hata instanceof PlatformHatasi && hata.kalici && !(hata instanceof YanitGelmedi)) {
-      await is.kaydet(adim); // Kesin ret: bu deneme yayın sayılmaz.
-      throw hata;
-    }
-    return { tur: "bekle", saniye: 60, asama: "Facebook'un sonucu bekleniyor" };
-  }
-  return yayiniBekle(is, video);
 }
 
 const metinAlanlari = (is: YayinIsi) => ({
@@ -127,7 +144,7 @@ async function reelsYayinla(is: YayinIsi, ilk: Adim, boyut: number): Promise<Yay
     if (adim.gonderilen !== undefined) {
       // Önceki yükleme yarım kalmış: Facebook'un aldığı yerden sürer.
       const d = await durumSor(is, adim.video!);
-      if (reddedildiMi(d)) {
+      if (d.reddedildi) {
         await is.kaydet({}, "Facebook yüklemesi baştan başlayacak");
         throw new PlatformHatasi("Facebook yarım kalan yüklemeyi kapattı.", { kod: "aktarim" });
       }
@@ -154,7 +171,7 @@ async function videoYayinla(is: YayinIsi, ilk: Adim, boyut: number): Promise<Yay
   const uc = `${GRAF_VIDEO}/${is.hesap.hariciKimlik}/videos`;
   let adim = ilk;
   let bas = adim.gonderilen ?? 0;
-  let son = boyut;
+  let son = adim.parcaSonu ?? boyut;
   if (!adim.oturum) {
     const v = await graf(uc, "yükleme başlatırken", { ...is, form: { upload_phase: "start", file_size: boyut } });
     const oturum = yazi(v.upload_session_id);
@@ -162,7 +179,7 @@ async function videoYayinla(is: YayinIsi, ilk: Adim, boyut: number): Promise<Yay
     if (!oturum || !video) throw new PlatformHatasi("Facebook yükleme oturumu vermedi.", { kod: "yanit" });
     bas = sayi(v.start_offset) ?? 0;
     son = sayi(v.end_offset) ?? boyut;
-    adim = { tur: "video", oturum, video, gonderilen: bas };
+    adim = { tur: "video", oturum, video, gonderilen: bas, parcaSonu: son };
     await is.kaydet(adim, "Facebook'a yükleniyor");
   }
 
@@ -197,7 +214,7 @@ async function videoYayinla(is: YayinIsi, ilk: Adim, boyut: number): Promise<Yay
     if (ilerlemedi > 3) throw new PlatformHatasi("Facebook yüklemesi ilerlemiyor.", { kod: "ilerlemedi" });
     bas = yeni;
     son = sayi(v.end_offset) ?? sayi(duzeltme.end_offset) ?? boyut;
-    adim = { ...adim, gonderilen: bas };
+    adim = { ...adim, gonderilen: bas, parcaSonu: son };
     await is.kaydet(adim, `Facebook'a yükleniyor %${Math.floor((bas / boyut) * 100)}`);
   }
 

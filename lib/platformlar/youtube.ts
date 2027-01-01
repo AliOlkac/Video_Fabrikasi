@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { parcaOku } from "../depo";
+import { dosyaOku, parcaOku } from "../depo";
+import { hataMetni } from "../hata";
 import { tamMetin } from "../metin";
 import { YOUTUBE_GIZLILIKLERI } from "./secenekler";
 import { dizi, istek, nesne, PlatformHatasi, sayi, yazi, type BaglantiModulu, type Yanit, type YayinIsi, type YayinModulu, type YayinSonucu } from "./ortak";
@@ -8,6 +9,9 @@ const YETKI = "https://accounts.google.com/o/oauth2/v2/auth";
 const JETON = "https://oauth2.googleapis.com/token";
 const API = "https://www.googleapis.com/youtube/v3";
 const YUKLEME = "https://www.googleapis.com/upload/youtube/v3/videos";
+/** En çok 2 MB, JPG ya da PNG: https://developers.google.com/youtube/v3/docs/thumbnails/set */
+const KAPAK = "https://www.googleapis.com/upload/youtube/v3/thumbnails/set";
+const EN_BUYUK_KAPAK = 2_000_000;
 
 /**
  * Tek izin istenir: yükleme, istatistik ve kanal bilgisi bunun içindedir.
@@ -189,7 +193,16 @@ function jetonHatasi(v: Record<string, unknown>, durum: number, yenileme = false
   return new PlatformHatasi("Google izin vermedi. Biraz sonra yeniden dene; sürerse kanalı yeniden bağla.", { kod, kalici: durum < 500, teknik: yazi(v.error_description) ?? kod });
 }
 
-type Adim = { oturum?: string; gonderilen?: number; videoId?: string; gizlilik?: string };
+type Adim = {
+  oturum?: string;
+  gonderilen?: number;
+  videoId?: string;
+  gizlilik?: string;
+  /** Kapak konamadıysa yöneticiye söylenecek cümle */
+  kapakSorunu?: string;
+  /** bkz. `cikmisOlabilir` */
+  gitti?: true;
+};
 
 async function yayinla(is: YayinIsi): Promise<YayinSonucu> {
   let adim = is.adim as Adim;
@@ -199,7 +212,9 @@ async function yayinla(is: YayinIsi): Promise<YayinSonucu> {
   const istenen = hedef.ayarlar.gizlilik ?? "public";
 
   // Önceki çalıştırma videoyu bitirip sonucu yazamadan kesildiyse yeniden yükleme yapılmaz.
-  if (adim.videoId) return bitti(adim.videoId, istenen, adim.gizlilik ?? null);
+  if (adim.videoId) return bitti(is, adim, istenen);
+  /** Son parça önceki bir çalıştırmada gitti ve yanıtı alınamadı */
+  const suphe = adim.gitti === true;
 
   const tur = video.tur ?? "video/mp4";
   if (!adim.oturum) {
@@ -224,12 +239,17 @@ async function yayinla(is: YayinIsi): Promise<YayinSonucu> {
       const v = nesne(yanit.veri);
       const videoId = yazi(v.id);
       if (!videoId) throw new PlatformHatasi("YouTube yüklemeyi bitirdi ama video numarası vermedi.", { kod: "yanit" });
-      const gizlilik = yazi(nesne(v.status).privacyStatus);
-      await is.kaydet({ ...adim, videoId, gizlilik: gizlilik ?? undefined }, "YouTube videoyu aldı");
-      return bitti(videoId, istenen, gizlilik);
+      adim = { ...adim, videoId, gizlilik: yazi(nesne(v.status).privacyStatus) ?? undefined, gitti: true };
+      await is.kaydet(adim, "YouTube videoyu aldı");
+      return bitti(is, adim, istenen);
     }
-    if (yanit.durum === 404 || yanit.durum === 410) return oturumBitti(is, adim, boyut, istenen);
-    if (yanit.durum !== 308) throw googleHatasi(yanit, "video yüklenirken");
+    if (yanit.durum === 404 || yanit.durum === 410) return oturumBitti(is, adim, istenen);
+    if (yanit.durum !== 308) {
+      const hata = googleHatasi(yanit, "video yüklenirken");
+      // Kesin ret: video açılmadı, sonraki deneme temiz başlar. Diğer durumlarda iz kalır ve önce oturuma sorulur.
+      if (hata.kalici && !suphe) await is.kaydet({});
+      throw hata;
+    }
 
     const aralik = /bytes=0-(\d+)/.exec(yanit.basliklar.get("range") ?? "");
     const yeni = aralik ? Number(aralik[1]) + 1 : 0;
@@ -238,14 +258,18 @@ async function yayinla(is: YayinIsi): Promise<YayinSonucu> {
     konum = yeni;
 
     const yuzde = Math.floor((konum / boyut) * 100);
-    adim = { ...adim, gonderilen: konum };
+    // YouTube "eksik var" dediği için son parçanın izi, yeniden gönderilene kadar silinir.
+    adim = { oturum: adim.oturum, gonderilen: konum };
     await is.kaydet(adim, `YouTube'a yükleniyor %${yuzde}`);
     if (is.kalanMs() < 45_000) return { tur: "bekle", saniye: 1, asama: `YouTube'a yükleniyor %${yuzde}` };
 
     const son: number = Math.min(konum + PARCA, boyut) - 1;
     const govde = await parcaOku(video.dosyaUrl, konum, son);
     if (govde.byteLength !== son - konum + 1) throw new PlatformHatasi("Video dosyası eksik okundu.", { kod: "dosya_eksik" });
-    if (son + 1 === boyut) await is.kaydet({ ...adim, gonderilen: boyut });
+    if (son + 1 === boyut) {
+      adim = { ...adim, gitti: true };
+      await is.kaydet(adim);
+    }
     yanit = await istek(adim.oturum!, {
       yontem: "PUT",
       basliklar: { ...yetki(is.jeton), "content-type": tur, "content-range": `bytes ${konum}-${son}/${boyut}` },
@@ -265,19 +289,18 @@ function oturumaSor(jeton: string, oturum: string, boyut: number): Promise<Yanit
 }
 
 /** Yükleme oturumu artık yok. Yeniden başlamadan önce video zaten gitmiş mi diye kanala bakılır. */
-async function oturumBitti(is: YayinIsi, adim: Adim, boyut: number, istenen: string): Promise<YayinSonucu> {
-  if ((adim.gonderilen ?? 0) > 0) {
+async function oturumBitti(is: YayinIsi, adim: Adim, istenen: string): Promise<YayinSonucu> {
+  if (adim.gitti) {
     const bulunan = await yuklenenlerdeAra(is);
-    if (bulunan) {
-      await is.kaydet({ ...adim, videoId: bulunan });
-      return bitti(bulunan, istenen, null);
-    }
-    if ((adim.gonderilen ?? 0) >= boyut) {
+    if (!bulunan) {
       return {
         tur: "belirsiz",
         mesaj: "Video YouTube'a gönderildi ama sonuç öğrenilemedi. Kanalına bak: video varsa 'Yayınlandı' de, yoksa yeniden dene.",
       };
     }
+    const biten = { ...adim, videoId: bulunan };
+    await is.kaydet(biten);
+    return bitti(is, biten, istenen);
   }
   await is.kaydet({}, "YouTube yüklemesi baştan başlıyor");
   return { tur: "bekle", saniye: 5, asama: "YouTube yüklemesi baştan başlıyor" };
@@ -323,15 +346,50 @@ function videoKaynagi(is: YayinIsi, gizlilik: string) {
   };
 }
 
-function bitti(videoId: string, istenen: string, gelen: string | null): YayinSonucu {
-  const farkli = gelen !== null && gelen !== istenen;
+/** Yayın sonrası uyarılar; yükleme bitince de kontrolde de aynı cümleler yazılır. */
+function gorunurlukUyarisi(gelen: string | null | undefined, istenen: string): string | null {
+  if (!gelen || gelen === istenen) return null;
+  return `Video YouTube'da "${YOUTUBE_GIZLILIKLERI[gelen] ?? gelen}" görünüyor. Beklediğin bu değilse YouTube Studio'dan değiştir.`;
+}
+
+async function bitti(is: YayinIsi, adim: Adim, istenen: string): Promise<YayinSonucu> {
+  const videoId = adim.videoId!;
+  const kapakSorunu = (await kapagiKoy(is, videoId)) ?? undefined;
+  if (kapakSorunu) await is.kaydet({ ...adim, kapakSorunu });
   return {
     tur: "bitti",
     durum: "yayinda",
     hariciKimlik: videoId,
     baglanti: `https://youtu.be/${videoId}`,
-    uyari: farkli ? `YouTube videoyu "${YOUTUBE_GIZLILIKLERI[gelen] ?? gelen}" olarak kaydetti. YouTube Studio'dan görünürlüğü kontrol et.` : null,
+    uyari: gorunurlukUyarisi(adim.gizlilik, istenen) ?? kapakSorunu,
   };
+}
+
+/**
+ * Özellikle seçilmiş kapağı koyar; seçilmediyse YouTube videodan kendisi bir kare alır.
+ * Video çoktan yayınlandığı için buradaki sorun yayını başarısız saymaz, yalnızca söylenir.
+ */
+async function kapagiKoy(is: YayinIsi, videoId: string): Promise<string | null> {
+  const { kapakUrl, kapakSecildi } = is.video;
+  if (!kapakUrl || !kapakSecildi) return null;
+  try {
+    const { veri, tur } = await dosyaOku(kapakUrl, EN_BUYUK_KAPAK);
+    const y = await istek(KAPAK, {
+      yontem: "POST",
+      sorgu: { videoId, uploadType: "media" },
+      basliklar: { ...yetki(is.jeton), "content-type": tur },
+      govde: new Uint8Array(veri),
+      zamanAsimiMs: 30_000,
+    });
+    if (y.durum === 200) return null;
+    console.error("YouTube kapağı almadı:", videoId, y.durum, googleHatasi(y, "kapağı alırken").teknik ?? "");
+    if (y.durum === 403) {
+      return "Seçtiğin kapak YouTube'a konamadı. YouTube özel kapağı yalnızca telefonla doğrulanmış kanallarda kabul ediyor: youtube.com/verify adresinden doğrula, kapağı YouTube Studio'dan ekle.";
+    }
+  } catch (hata) {
+    console.error("YouTube kapağı gönderilemedi:", videoId, hataMetni(hata));
+  }
+  return "Seçtiğin kapak YouTube'a konamadı. YouTube Studio'dan ekleyebilirsin.";
 }
 
 export const youtubeYayin: YayinModulu = {
@@ -350,15 +408,13 @@ export const youtubeYayin: YayinModulu = {
     const yukleme = yazi(durum.uploadStatus);
     if (yukleme === "rejected") {
       const neden = yazi(durum.rejectionReason) ?? "";
-      return { durum: "sorunlu", uyari: `YouTube videoyu reddetti (${RED_NEDENLERI[neden] ?? "neden belirtilmedi"}). YouTube Studio'dan bak.` };
+      return { durum: "reddedildi", uyari: `YouTube videoyu yayına koymadı (${RED_NEDENLERI[neden] ?? "neden belirtmedi"}). Ayrıntısı YouTube Studio'da.` };
     }
-    if (yukleme === "failed") return { durum: "sorunlu", uyari: "YouTube videoyu işleyemedi. Dosyayı kontrol edip yeniden yükle." };
-    const gelen = yazi(durum.privacyStatus);
-    const istenen = hedef.ayarlar.gizlilik ?? "public";
+    if (yukleme === "failed") return { durum: "reddedildi", uyari: "YouTube videoyu işleyemedi. Videoyu H.264 MP4 olarak yeniden dışa aktarıp yükle." };
     const st = nesne(v.statistics);
     return {
       durum: yazi(nesne(v.processingDetails).processingStatus) === "processing" ? "bekliyor" : "yayinda",
-      uyari: gelen && gelen !== istenen ? `Video YouTube'da "${YOUTUBE_GIZLILIKLERI[gelen] ?? gelen}" görünüyor. Beklediğin bu değilse YouTube Studio'dan değiştir.` : null,
+      uyari: gorunurlukUyarisi(yazi(durum.privacyStatus), hedef.ayarlar.gizlilik ?? "public") ?? (hedef.adim as Adim).kapakSorunu ?? null,
       istatistik: { izlenme: sayi(st.viewCount), begeni: sayi(st.likeCount), yorum: sayi(st.commentCount) },
     };
   },

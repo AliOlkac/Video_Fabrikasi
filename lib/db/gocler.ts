@@ -225,4 +225,12 @@ alter table videolar add column kareler_boyut integer;
 alter table videolar add column kapak_secildi boolean not null default false;
 `,
   },
+  {
+    no: 3,
+    ad: "yayın uyarıları",
+    sql: `
+alter table hedefler add column hata_teknik text;
+alter table hedefler add column uyari_goruldu boolean not null default false;
+`,
+  },
 ];

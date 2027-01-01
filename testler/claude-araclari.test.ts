@@ -11,7 +11,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { ayarYaz } from "@/lib/ayarlar";
 import { sema, veritabani } from "@/lib/db/baglanti";
 import type { Hesap, Marka } from "@/lib/db/sema";
-import { markaEkle, markaGuncelle, onayKuraliniDegistir } from "@/lib/markalar";
+import { markaEkle, markaGuncelle } from "@/lib/markalar";
+import { onayKuraliniDegistir } from "@/lib/onay-kurali";
 import type { Platform } from "@/lib/platformlar/tipler";
 import type { SahteDunya } from "./sahte/dunya";
 import { dunyaKur, hesapKoy, markaVeHesaplar, sahteMp4, videoKoy, yeniVeritabani } from "./sahte/kurulum";

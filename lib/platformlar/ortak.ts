@@ -182,11 +182,23 @@ export type YayinSonucu =
   | { tur: "belirsiz"; mesaj: string };
 
 /**
+ * Videonun çıkmış olabileceğini gösteren iz. Platform modülleri, videoyu herkese
+ * açabilecek isteği göndermeden hemen önce `gitti: true` yazar; platform kesin
+ * "hayır" derse izi siler. Bu iz varken video kendiliğinden yeniden yüklenmez.
+ */
+export function cikmisOlabilir(adim: Record<string, unknown>): boolean {
+  return adim.gitti === true;
+}
+
+/**
  * Yayından sonra yapılan kontrol. "Kabul edildi" yanıtı videonun gerçekten
  * göründüğü anlamına gelmediği için platforma birkaç dakika sonra yeniden sorulur.
+ *
+ * `reddedildi`: platform aldığı videoyu yayına koymadı. `sorunlu`: video yayında
+ * ama görünmüyor ya da kaldırılmış; yöneticinin bakması gerekir.
  */
 export type KontrolSonucu = {
-  durum: "yayinda" | "bekliyor" | "sorunlu";
+  durum: "yayinda" | "bekliyor" | "sorunlu" | "reddedildi";
   /** Gönderinin platformdaki numarası sonradan öğrenildiyse */
   hariciKimlik?: string | null;
   baglanti?: string | null;

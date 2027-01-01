@@ -20,10 +20,14 @@ type Adim = {
   /** Yayınla düğmesine kaç kez ve en son ne zaman basıldı */
   basildi?: number;
   basilma?: number;
+  /** bkz. `cikmisOlabilir` */
+  gitti?: true;
   gonderi?: string;
 };
 
 const EN_COK_BASMA = 2;
+/** Instagram hazırlanan videoyu 24 saat saklar. */
+const KAPSAYICI_OMRU_MS = 23 * 60 * 60_000;
 
 async function durumSor(is: YayinIsi, kapsayici: string) {
   try {
@@ -96,6 +100,14 @@ async function yayinla(is: YayinIsi): Promise<YayinSonucu> {
   let adim = is.adim as Adim;
   if (adim.gonderi) return bitir(is, adim.gonderi, null);
 
+  if (adim.yol === "dosya" && adim.kapsayici && !adim.aktarildi) {
+    // Dosya yarıda kalmıştı. Instagram o arada yeri kapattıysa oraya göndermek hiç bitmez.
+    const eski = Date.now() - (adim.hazirlik ?? 0) > KAPSAYICI_OMRU_MS;
+    const kod = eski ? "EXPIRED" : (await durumSor(is, adim.kapsayici)).kod;
+    if (kod === "FINISHED") adim = { ...adim, aktarildi: true };
+    else if (kod === "ERROR" || kod === "EXPIRED") adim = { yol: "dosya" };
+  }
+
   if (!adim.kapsayici) {
     const yol = adim.yol ?? "adres";
     try {
@@ -147,11 +159,12 @@ async function yayinla(is: YayinIsi): Promise<YayinSonucu> {
     const cekemedi = adim.yol === "adres" && alt !== undefined && CEKEMEDI.has(alt);
     await is.kaydet(cekemedi ? { yol: "dosya" } : {}, "Instagram videoyu geri çevirdi");
     if (cekemedi) return { tur: "bekle", saniye: 1, asama: "Instagram'a dosya olarak yüklenecek" };
-    throw (alt && altKodHatasi(Number(alt))) ?? new PlatformHatasi(`Instagram videoyu işleyemedi${d.aciklama ? `: ${d.aciklama.slice(0, 200)}` : "."}`, { kod: "isleme", kalici: true });
+    // Nedeni söylenmeyen ret çoğu zaman Instagram'ın anlık sorunudur; bir kez daha denemeden vazgeçilmez.
+    throw (alt && altKodHatasi(Number(alt))) || new PlatformHatasi("Instagram videoyu işleyemedi.", { kod: "isleme", kalici: is.hedef.deneme > 0, teknik: d.aciklama });
   }
 
   if ((adim.basildi ?? 0) >= EN_COK_BASMA) return belirsiz();
-  adim = { ...adim, basildi: (adim.basildi ?? 0) + 1, basilma: Date.now() };
+  adim = { ...adim, basildi: (adim.basildi ?? 0) + 1, basilma: Date.now(), gitti: true };
   await is.kaydet(adim, "Instagram'da yayınlanıyor");
   try {
     const v = await graf(`${is.hesap.hariciKimlik}/media_publish`, "videoyu yayınlarken", {

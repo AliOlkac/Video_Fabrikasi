@@ -5,9 +5,9 @@ import { rastgele } from "../guvenlik/sifreleme";
 import { AcikHata, hataMetni, IsKurali } from "../hata";
 import { hesapBaglantisi, jetonuEskit, yenidenBaglaIsaretle } from "../hesaplar";
 import { olayYaz } from "../olay";
-import { EN_COK_GECIKME_MS } from "../paylasim-durumu";
+import { EN_COK_GECIKME_MS, REDDEDILDI } from "../paylasim-durumu";
 import { YAYIN } from "../platformlar/kayit";
-import { bekle, PlatformHatasi, type YayinSonucu } from "../platformlar/ortak";
+import { bekle, cikmisOlabilir, PlatformHatasi, type YayinSonucu } from "../platformlar/ortak";
 import { PLATFORM_ADI } from "../platformlar/tipler";
 
 /**
@@ -98,6 +98,7 @@ async function yaz(hedefId: string, kilit: string, alanlar: Partial<typeof sema.
 }
 
 const BIRAK = { kilit: null, kilitBitis: null } as const;
+const HATASIZ = { hata: null, hataKodu: null, hataTeknik: null } as const;
 
 /**
  * Hedefi en çok `sureMs` kadar yürütür. Sürede bitmezse nerede kaldığını yazar
@@ -126,7 +127,7 @@ async function yayinla({ paylasim, hedef, hesap, video }: Alinan, kilit: string,
   try {
     if (hesap.baglantiTuru === "elle") {
       if (hesap.durum === "kapali") throw new PlatformHatasi("Bu hesap panelden kaldırılmış.", { kod: "hesap_kapali", kalici: true });
-      await yaz(hedefId, kilit, { ...BIRAK, durum: "elle_bekliyor", asama: null, hata: null, hataKodu: null });
+      await yaz(hedefId, kilit, { ...BIRAK, ...HATASIZ, durum: "elle_bekliyor", asama: null });
       await olay("sira_sende", "Paylaşım sırası sende");
       return { tur: "bitti" };
     }
@@ -173,9 +174,9 @@ async function yayinla({ paylasim, hedef, hesap, video }: Alinan, kilit: string,
       hariciKimlik: sonuc.hariciKimlik,
       baglanti: sonuc.baglanti,
       uyari: sonuc.uyari ?? null,
+      uyariGoruldu: false,
       asama: null,
-      hata: null,
-      hataKodu: null,
+      ...HATASIZ,
       bitti: new Date(),
       sonraki: new Date(Date.now() + ILK_KONTROL_MS),
     });
@@ -190,14 +191,24 @@ async function yayinla({ paylasim, hedef, hesap, video }: Alinan, kilit: string,
     const mesaj = bilinen ? hataMetni(hata) : "Beklenmeyen bir sorun oldu.";
     const kod = ph?.kod ?? (bilinen ? "kural" : "beklenmeyen");
     const deneme = hedef.deneme + 1;
+    const teknik = ph?.teknik ?? null;
+    if (teknik) console.error("Yayın sorunu:", hedefId, hedef.platform, kod, teknik);
 
     if (ph?.yenidenBagla) await yenidenBaglaIsaretle(hesap, mesaj);
     if (kod === "jeton") await jetonuEskit(hesap.id);
     const kalici = ph ? ph.kalici : hata instanceof IsKurali;
     if (kalici || deneme >= EN_COK_DENEME) {
-      const metin = kalici ? mesaj : `${mesaj} ${deneme} kez denendi.`;
-      await yaz(hedefId, kilit, { ...BIRAK, durum: "hata", asama: null, sonraki: null, deneme, hata: metin, hataKodu: kod });
-      await olay("yayinlanamadi", "Yayınlanamadı");
+      const neden = kalici ? mesaj : `${mesaj} ${deneme} kez denendi.`;
+      const ortak = { ...BIRAK, asama: null, sonraki: null, deneme, hataKodu: kod, hataTeknik: teknik };
+      if (cikmisOlabilir(adim)) {
+        // Video platforma gitmişti. "Yayınlanamadı" denirse yönetici aynı videoyu ikinci kez yayınlatabilir.
+        const bak = "Video yine de çıkmış olabilir. Hesabına bak: video varsa 'Yayınlandı' de, yoksa yeniden dene.";
+        await yaz(hedefId, kilit, { ...ortak, durum: "belirsiz", hata: `${neden} ${bak}` });
+        await olay("belirsiz", "Sonucu senin kontrol etmen gerekiyor");
+      } else {
+        await yaz(hedefId, kilit, { ...ortak, durum: "hata", hata: neden });
+        await olay("yayinlanamadi", "Yayınlanamadı");
+      }
       return { tur: "bitti" };
     }
     // Süresi dolan oturum hemen yenilenip denenir, diğer sorunlarda araya zaman konur.
@@ -211,6 +222,7 @@ async function yayinla({ paylasim, hedef, hesap, video }: Alinan, kilit: string,
       deneme,
       hata: mesaj,
       hataKodu: kod,
+      hataTeknik: teknik,
     });
     return { tur: "bekle", saniye };
   }
@@ -251,7 +263,7 @@ export async function hedefiKontrolEt(hedefId: string): Promise<void> {
     const ortak = {
       ...(s.hariciKimlik ? { hariciKimlik: s.hariciKimlik } : {}),
       ...(s.baglanti ? { baglanti: s.baglanti } : {}),
-      ...(s.uyari !== undefined ? { uyari: s.uyari } : {}),
+      ...(s.uyari !== undefined && s.uyari !== hedef.uyari ? { uyari: s.uyari, uyariGoruldu: false } : {}),
       ...(s.istatistik ? { istatistik: s.istatistik } : {}),
       istatistikZamani: new Date(),
     };
@@ -263,6 +275,25 @@ export async function hedefiKontrolEt(hedefId: string): Promise<void> {
         paylasimId: hedef.paylasimId,
         hesapId: hesap.id,
       });
+    if (s.durum === "reddedildi") {
+      // Platform videoyu aldı ama yayına koymadı: yayınlanmış sayılmaz, kendiliğinden yeniden de denenmez.
+      const degisen = await guncelle({
+        durum: "hata",
+        adim: {},
+        hariciKimlik: null,
+        baglanti: null,
+        uyari: null,
+        hata: s.uyari ?? `${PLATFORM_ADI[hedef.platform]} videoyu yayına koymadı.`,
+        hataKodu: REDDEDILDI,
+        hataTeknik: null,
+        bitti: null,
+        sonraki: null,
+        istatistik: null,
+        istatistikZamani: new Date(),
+      });
+      if (degisen.length) await olay("yayinlanamadi", "Platform videoyu yayına koymadı");
+      return;
+    }
     if (hedef.durum === "gelen_kutusunda") {
       if (s.durum === "yayinda") {
         const degisen = await guncelle({ ...ortak, durum: "yayinda", bitti: new Date(), sonraki: null });

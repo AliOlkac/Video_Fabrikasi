@@ -8,7 +8,7 @@ import { MARKA_RENKLERI, renkGecerliMi, type MarkaRehberi, type MarkaVarsayilanl
 /**
  * Marka, birlikte yönetilen hesapların adıdır: örneğin bir kanalın YouTube,
  * TikTok, Instagram ve Facebook hesapları. Claude metin yazarken o markanın
- * rehberini okur; onay kuralı da markaya göre belirlenir.
+ * rehberini okur; onay kuralı da markaya göre belirlenir, bkz. `onay-kurali.ts`.
  */
 
 export async function markalariGetir(): Promise<Marka[]> {
@@ -84,17 +84,6 @@ export async function markaGuncelle(id: string, y: MarkaDegisikligi): Promise<Ma
     .returning();
   if (!m) throw new IsKurali("Marka bulunamadı.");
   return m;
-}
-
-/** Onay kuralını yalnızca yönetici değiştirebilir; Claude'un araçları bu işleve ulaşmaz. */
-export async function onayKuraliniDegistir(id: string, onayGerekli: boolean): Promise<void> {
-  const db = await veritabani();
-  await db.update(sema.markalar).set({ onayGerekli, guncellendi: new Date() }).where(eq(sema.markalar.id, id));
-}
-
-export async function markaSil(id: string): Promise<void> {
-  const db = await veritabani();
-  await db.delete(sema.markalar).where(eq(sema.markalar.id, id));
 }
 
 function rehberiDuzenle(r: MarkaRehberi): MarkaRehberi {
