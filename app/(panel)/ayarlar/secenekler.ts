@@ -7,6 +7,16 @@ export const TEMIZLIK_GUNLERI: Record<string, string> = {
   hic: "Hiç silme",
 };
 
+/** Video deposunun büyüklüğü (GB). İlki Vercel'in ücretsiz planı. */
+export const DEPO_BOYUTLARI: Record<string, string> = {
+  "1": "1 GB (ücretsiz plan)",
+  "5": "5 GB",
+  "20": "20 GB",
+  "50": "50 GB",
+  "100": "100 GB",
+  "250": "250 GB",
+};
+
 export const SAAT_DILIMLERI: readonly string[] = Intl.supportedValuesOf("timeZone");
 
 export const DILLER: Record<string, string> = {

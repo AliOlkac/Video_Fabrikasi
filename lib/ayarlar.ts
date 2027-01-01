@@ -9,6 +9,10 @@ const AYARLAR = {
   saatDilimi: z.string().default("Europe/Istanbul"),
   /** Yayınlanan videonun dosyası kaç gün sonra depodan silinsin. null = hiç silme. */
   temizlikGunu: z.number().int().min(1).max(365).nullable().default(7),
+  /** Vercel planındaki video deposunun büyüklüğü (GB). Ücretsiz planda 1. */
+  depoSiniriGb: z.number().int().min(1).max(1000).default(1),
+  /** Deponun son kontrolde bulunan arızası; yoksa null */
+  depoSorunu: z.string().nullable().default(null),
   /** Gizlilik sayfasında görünecek ad ve iletişim adresi */
   sahipAdi: z.string().default(""),
   sahipEposta: z.string().default(""),

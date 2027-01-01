@@ -6,7 +6,7 @@ import { markalariGetir } from "./markalar";
 import { etiketleriDuzenle, METIN_SINIRI } from "./metin";
 import { paylasimlariGetir, varsayilanAyarlar, type PaylasimTam } from "./paylasimlar";
 import type { HedefAyarlari, Platform } from "./platformlar/tipler";
-import { gunBasi, okunakliZaman, yerelGirdi } from "./zaman";
+import { cumledeZaman, gunBasi, okunakliZaman, yerelGirdi } from "./zaman";
 
 export type FormHesabi = {
   id: string;
@@ -63,7 +63,7 @@ export async function formBilgisi(s: { video: Video; paylasim?: PaylasimTam; mar
     if (x.id === p?.id || x.durum === "iptal") continue;
     for (const h of x.hedefler) {
       if (h.durum === "iptal") continue;
-      onceki.set(h.hesapId, h.durum === "yayinda" ? `Bu video burada yayınlandı${h.bitti ? ` (${okunakliZaman(h.bitti, dilim, simdi)})` : ""}` : "Bu videonun burada bekleyen bir paylaşımı var");
+      onceki.set(h.hesapId, h.durum === "yayinda" ? `Bu video burada yayınlandı${h.bitti ? ` (${cumledeZaman(h.bitti, dilim, simdi)})` : ""}` : "Bu videonun burada bekleyen bir paylaşımı var");
     }
   }
 

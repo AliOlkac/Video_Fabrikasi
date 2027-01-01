@@ -147,6 +147,22 @@ describe("denetim", () => {
     expect((await hazirla({ videoId: video.id, hedefler: [fb()] })).durum).toBe("onay_bekliyor");
   });
 
+  it("aynı anda gelen iki istek aynı paylaşımı iki kez açamaz", async () => {
+    const video = await videoKoy(dunya);
+    const sonuclar = await Promise.allSettled(Array.from({ length: 6 }, () => P.paylasimOlustur({ videoId: video.id, hedefler: [yt()] }, CLAUDE)));
+    expect(sonuclar.filter((s) => s.status === "fulfilled")).toHaveLength(1);
+    for (const s of sonuclar) if (s.status === "rejected") expect(String(s.reason)).toMatch(/zaten var/);
+    expect(await (await veritabani()).select().from(sema.paylasimlar)).toHaveLength(1);
+
+    // Ayrı ayrı açılmış iki paylaşıma aynı hesabı aynı anda eklemek de aynı kurala uyar.
+    const a = await hazirla({ videoId: (await videoKoy(dunya)).id, hedefler: [fb()] });
+    const b = await hazirla({ videoId: (await videoKoy(dunya)).id, hedefler: [fb()] });
+    const ortak = await videoKoy(dunya);
+    const tasi = (p: { id: string; surum: number }) => P.paylasimGuncelle(p.id, p.surum, { videoId: ortak.id }, CLAUDE);
+    const tasima = await Promise.allSettled([tasi(a), tasi(b)]);
+    expect(tasima.filter((s) => s.status === "fulfilled")).toHaveLength(1);
+  });
+
   it("aynı saate düşen iki paylaşımı uyarır ama engellemez", async () => {
     const zaman = new Date(Date.now() + 5 * SAAT);
     await hazirla({ zaman });

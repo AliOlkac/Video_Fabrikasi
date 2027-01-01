@@ -2,7 +2,8 @@ import type { McpServer, ToolAnnotations } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { ayarOku } from "../ayarlar";
 import type { Marka } from "../db/sema";
-import { dosyaOku, EN_BUYUK_DEPO, EN_BUYUK_KAPAK, EN_BUYUK_VIDEO, MB, yuklemeAdresi } from "../depo";
+import { boyutMetni, EN_BUYUK_VIDEO, MB } from "../boyut";
+import { dosyaOku, EN_BUYUK_KAPAK, yuklemeAdresi } from "../depo";
 import { hedefAyarlari } from "../girdi";
 import { gosterilecekHata, hataMetni, IsKurali, SurumDegisti } from "../hata";
 import { hesaplariGetir } from "../hesaplar";
@@ -10,12 +11,24 @@ import { markaCoz, markaEkle, markaGetir, markaGuncelle, markalariGetir } from "
 import type { MarkaRehberi } from "../marka-tipleri";
 import { masayiGetir } from "../masa";
 import type { Kim } from "../olay";
-import { GORUNUMLER, hedefiYenidenDene, paylasimGetir, paylasimGuncelle, paylasimIptal, paylasimlariGetir, paylasimOlustur, type HedefGirdisi, type PaylasimTam, type Sonuc } from "../paylasimlar";
+import {
+  GORUNUMLER,
+  hedefiYenidenDene,
+  kapakDegistir,
+  paylasimGetir,
+  paylasimGuncelle,
+  paylasimIptal,
+  paylasimlariGetir,
+  paylasimOlustur,
+  type HedefGirdisi,
+  type PaylasimTam,
+  type Sonuc,
+} from "../paylasimlar";
 import { PLATFORM_ADI, PLATFORMLAR } from "../platformlar/tipler";
 import { yayinBicimi } from "../platformlar/video-kurallari";
-import { adrestenEkle, bekleyenYuklemeleriTamamla, depoKullanimi, kapakAdresten, videoGetir, videoGuncelle, videoKullanimlari, videolariGetir, yuklemeYeriAc } from "../videolar";
+import { adrestenEkle, bekleyenYuklemeleriTamamla, depoKullanimi, videoGetir, videoGuncelle, videoKullanimlari, videolariGetir, yuklemeYeriAc } from "../videolar";
 import { istatistikleriTazele } from "../yayin/supur";
-import { gunAdi, gunBasi, metindenZamana, okunakliZaman, saat, yerelGirdi } from "../zaman";
+import { cumledeZaman, gunAdi, gunBasi, metindenZamana, okunakliZaman, saat, yerelGirdi } from "../zaman";
 import { HEDEF_DURUMU, hesapAdi, hesapSatiri, paylasimAdresi, paylasimMetni, paylasimSatiri, rehberMetni, sinirMetni, videoSatiri, type Ortam } from "./metinler";
 
 /**
@@ -143,7 +156,7 @@ const sonraki = (p: PaylasimTam, o: Ortam): string => {
     case "taslak":
       return "Taslak olarak saklandı. Hazır olunca paylasim_guncelle ile onaya_gonder: true vererek onaya gönder.";
     case "planlandi":
-      return `Bu markada onay istenmediği için onaylandı ve ${okunakliZaman(p.zaman!, o.dilim, o.simdi)} için sıraya alındı. Panelde: ${paylasimAdresi(o, p.id)}`;
+      return `Bu markada onay istenmediği için onaylandı ve ${cumledeZaman(p.zaman!, o.dilim, o.simdi)} için sıraya alındı. Panelde: ${paylasimAdresi(o, p.id)}`;
     default:
       return `Durumunu paylasim_durumu ile izleyebilirsin. Panelde: ${paylasimAdresi(o, p.id)}`;
   }
@@ -221,7 +234,7 @@ export function araclariKur(server: McpServer, s: { arkada: Arkada; bekleMs?: nu
           }),
         ),
         "",
-        `Video deposu: ${Math.round(depo.bayt / MB)} MB dolu, toplam ${EN_BUYUK_DEPO / MB} MB`,
+        `Video deposu: ${boyutMetni(depo.sinir)} yerin ${boyutMetni(depo.bayt + depo.bekleyen)} kadarı dolu`,
       );
     },
   });
@@ -306,7 +319,7 @@ export function araclariKur(server: McpServer, s: { arkada: Arkada; bekleMs?: nu
 
   ekle(server, "video_ekle", {
     baslik: "Adresten video ekle",
-    aciklama: `İnternetteki bir videoyu panele kopyalar: üretim araçlarının verdiği video adresi, Google Drive ya da Dropbox bağlantısı. Adres herkese açık olmalı ve dosyanın kendisini indirmeli; MP4 ya da MOV, en fazla ${EN_BUYUK_VIDEO / MB} MB. Dosya senin çalışma alanındaysa video_yukleme_adresi_al kullan. Import a video from a public URL.`,
+    aciklama: `İnternetteki bir videoyu panele kopyalar: üretim araçlarının verdiği video adresi, Google Drive ya da Dropbox bağlantısı. Adres herkese açık olmalı ve dosyanın kendisini indirmeli; MP4 ya da MOV, en fazla ${boyutMetni(EN_BUYUK_VIDEO)}. Dosya senin çalışma alanındaysa video_yukleme_adresi_al kullan. Import a video from a public URL.`,
     girdi: z.strictObject({
       adres: z.string().max(4000).describe("Video dosyasının https adresi"),
       ad: z.string().max(200).describe("Videonun panelde görünecek kısa ve anlaşılır adı"),
@@ -321,7 +334,7 @@ export function araclariKur(server: McpServer, s: { arkada: Arkada; bekleMs?: nu
       const { kayit, bitis } = await adrestenEkle({ adres: g.adres, ad: g.ad, notlar: g.notlar, markaId: marka?.id, kaynak: "claude" }, kim);
       const tamami = bitis.then(async (v) => {
         const kapak = g.kapak_adresi
-          ? await kapakAdresten(v.id, g.kapak_adresi).then(
+          ? await kapakDegistir(v.id, g.kapak_adresi, kim).then(
               () => null,
               (hata: unknown) => gosterilecekHata(hata).mesaj,
             )
@@ -349,20 +362,16 @@ export function araclariKur(server: McpServer, s: { arkada: Arkada; bekleMs?: nu
     girdi: z.strictObject({
       ad: z.string().max(200).describe("Videonun panelde görünecek kısa ve anlaşılır adı"),
       bicim: z.enum(["mp4", "mov"]).optional().describe("Dosyanın biçimi, varsayılan mp4"),
-      boyut_mb: z.number().positive().max(100_000).optional().describe("Dosyanın boyutu, MB"),
+      boyut_mb: z.number().positive().max(100_000).describe("Dosyanın boyutu, MB (bayt / 1.000.000). Depoda yer ayırmak için gerekir; önce dosyaya bakıp öğren (ls -l)."),
       notlar: z.string().max(4000).optional().describe("Videoda ne oluyor: konu, sahneler, konuşulan metin"),
       marka: markaAdi.optional(),
     }),
     tur: "yazar",
     is: async (g, { o }) => {
-      const boyut = g.boyut_mb ? Math.round(g.boyut_mb * MB) : undefined;
-      if (boyut && (await depoKullanimi()).bayt + boyut > EN_BUYUK_DEPO) {
-        throw new IsKurali(`Video deposunda bu dosyaya yer yok. Kullanıcı eski videoları şuradan silebilir: ${o.koken}/videolar`);
-      }
       const marka = g.marka ? await markaCoz(g.marka) : null;
       const tur = g.bicim === "mov" ? "video/quicktime" : "video/mp4";
-      const yer = await yuklemeYeriAc({ ad: g.ad, tur, boyut, notlar: g.notlar, markaId: marka?.id, kaynak: "claude" }, 60);
-      const { adres } = await yuklemeAdresi(yer.dosyaYolu, tur, EN_BUYUK_VIDEO, 60);
+      const yer = await yuklemeYeriAc({ ad: g.ad, tur, boyut: Math.ceil(g.boyut_mb * MB), notlar: g.notlar, markaId: marka?.id, kaynak: "claude" }, 60);
+      const { adres } = await yuklemeAdresi(yer.dosyaYolu, tur, yer.enBuyuk, 60);
       return metin(
         `"${yer.ad}" (${yer.id}) için yer açıldı. Adres 60 dakika geçerli ve bir kez kullanılır. DOSYA yerine dosyanın yolunu yazıp çalıştır:`,
         "",
@@ -458,13 +467,14 @@ export function araclariKur(server: McpServer, s: { arkada: Arkada; bekleMs?: nu
   ekle(server, "kapak_ekle", {
     baslik: "Kapak resmi ekle",
     aciklama:
-      "İnternetteki bir resmi videonun kapağı yapar. YouTube küçük resmi ve Instagram kapağı olarak kullanılır; YouTube Shorts kendi karesini gösterir. Panele yüklenen videoların kapağı kendiliğinden alınır, bunu yalnızca özel bir kapak istendiğinde kullan. Set a custom thumbnail from an image URL.",
+      "İnternetteki bir resmi videonun kapağı yapar. YouTube küçük resmi ve Instagram kapağı olarak kullanılır; YouTube Shorts kendi karesini gösterir. Panele yüklenen videoların kapağı kendiliğinden alınır, bunu yalnızca özel bir kapak istendiğinde kullan. Videonun onaylanmış paylaşımı varsa yeniden onaya döner. Set a custom thumbnail from an image URL.",
     girdi: z.strictObject({ video: videoNo, adres: z.string().max(4000).describe("Resmin https adresi (JPG, PNG, WebP; en fazla 5 MB)") }),
     tur: "yazar",
     disari: true,
-    is: async (g) => {
-      const v = await kapakAdresten((await videoBul(g.video)).id, g.adres);
-      return metin(`Kapak değişti: "${v.ad}" (${v.id})`);
+    is: async (g, { kim }) => {
+      const { video: v, onayaDonen } = await kapakDegistir((await videoBul(g.video)).id, g.adres, kim);
+      const onay = onayaDonen.length ? ` Onaylanmış paylaşım yeniden yöneticinin onayına döndü: ${onayaDonen.map((ad) => `"${ad}"`).join(", ")}.` : "";
+      return metin(`Kapak değişti: "${v.ad}" (${v.id}).${onay}`);
     },
   });
 

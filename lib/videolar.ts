@@ -1,13 +1,17 @@
-import { and, count, desc, eq, gt, ilike, inArray, isNotNull, lt, notExists, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, inArray, isNotNull, lt, notExists, or, sql, type AnyColumn } from "drizzle-orm";
 import { pipeline, Readable, Transform } from "node:stream";
-import { sema, veritabani } from "./db/baglanti";
+import { ayarOku, ayarYaz } from "./ayarlar";
+import { sema, veritabani, type Islem } from "./db/baglanti";
 import type { HedefDurumu, Video, VideoDurumu } from "./db/sema";
-import { dosyaBilgisi, dosyaSil, dosyaYaz, EN_BUYUK_KAPAK, EN_BUYUK_VIDEO, KAPAK_TURLERI, kapakYolu, MB, parcaOku, VIDEO_TURLERI, videoYolu } from "./depo";
+import { boyutMetni, EN_BUYUK_VIDEO, GB, MB } from "./boyut";
+import { DepoHatasi, depoyaSor, depoyuDene, dosyaBilgisi, dosyaSil, dosyaYaz, EN_BUYUK_RESIM, KAPAK_TURLERI, kapakYolu, parcaOku, VIDEO_TURLERI, videoYolu } from "./depo";
 import { AdresReddedildi, guvenliGet } from "./guvenlik/guvenli-indir";
 import { hataMetni, IsKurali } from "./hata";
 import { yeniKimlik } from "./kimlik";
 import { Mp4Degil, mp4Bilgisi } from "./mp4";
 import { olayYaz, type Kim } from "./olay";
+import { depoBagli } from "./ortam";
+import { kapagaCevir } from "./resim";
 
 /**
  * Videoların yaşam döngüsü: önce yer açılır (`yukleniyor`), dosya doğrudan depoya
@@ -24,11 +28,18 @@ export async function videoGetir(id: string): Promise<Video | null> {
   return v ?? null;
 }
 
+/** Türkçe harfler, veritabanının dil ayarı ne olursa olsun küçülür: "IŞIK" da "ışık" da "Işık"ı bulur. */
+const icerir = (sutun: AnyColumn, aranan: string) =>
+  sql`lower(translate(${sutun}, 'İIıŞĞÜÖÇ', 'iiişğüöç')) like ${`%${aranan
+    .replace(/[İIı]/g, "i")
+    .toLowerCase()
+    .replace(/[\\%_]/g, "\\$&")}%`}`;
+
 export async function videolariGetir(s: { ara?: string; markaId?: string; durumlar?: VideoDurumu[]; sinir?: number; atla?: number }): Promise<{ videolar: Video[]; toplam: number }> {
   const db = await veritabani();
-  const ara = s.ara?.trim().replace(/[\\%_]/g, "\\$&");
+  const ara = s.ara?.trim();
   const kosul = and(
-    ara ? or(ilike(sema.videolar.ad, `%${ara}%`), ilike(sema.videolar.notlar, `%${ara}%`)) : undefined,
+    ara ? or(icerir(sema.videolar.ad, ara), icerir(sema.videolar.notlar, ara)) : undefined,
     s.markaId ? eq(sema.videolar.markaId, s.markaId) : undefined,
     s.durumlar?.length ? inArray(sema.videolar.durum, s.durumlar) : undefined,
   );
@@ -69,15 +80,55 @@ export async function videoKullanimlari(idler: string[]): Promise<Record<string,
   return sonuc;
 }
 
-/** Depoda yer tutan videoların toplam boyutu. */
-export async function depoKullanimi(): Promise<{ bayt: number; adet: number }> {
-  const db = await veritabani();
-  const [s] = await db
-    .select({ bayt: sql<string>`coalesce(sum(${sema.videolar.boyut}), 0)`, adet: count() })
-    .from(sema.videolar)
-    .where(eq(sema.videolar.durum, "hazir"));
-  return { bayt: Number(s?.bayt ?? 0), adet: s?.adet ?? 0 };
+/** Süren bir yüklemenin yeri bu kadar süre ayrılmış sayılır; yarım bırakılan yükleme depoyu saatlerce dolu göstermesin. */
+const AYIRMA_DK = 60;
+
+export type DepoKullanimi = {
+  /** Depodaki videolar, kapaklar ve kare özetleri */
+  bayt: number;
+  /** Şu anda yüklenen videolara ayrılan yer */
+  bekleyen: number;
+  adet: number;
+  sinir: number;
+};
+
+/** Deponun doluluğu. Vercel'e sorulmaz: listeleme ücretsiz planın işlem hakkından yer. */
+export async function depoKullanimi(): Promise<DepoKullanimi> {
+  return doluluk(await veritabani(), await depoSiniri());
 }
+
+const depoSiniri = async () => (await ayarOku("depoSiniriGb")) * GB;
+
+async function doluluk(db: Pick<Islem, "select">, sinir: number): Promise<DepoKullanimi> {
+  const v = sema.videolar;
+  const [s] = await db
+    .select({
+      bayt: sql<string>`coalesce(sum(case when ${v.durum} = 'hazir' then coalesce(${v.boyut}, 0) else 0 end + coalesce(${v.kapakBoyut}, 0) + coalesce(${v.karelerBoyut}, 0)), 0)`,
+      bekleyen: sql<string>`coalesce(sum(${v.boyut}) filter (where ${v.durum} = 'yukleniyor' and ${v.olusturuldu} > now() - make_interval(mins => ${AYIRMA_DK})), 0)`,
+      adet: sql<number>`count(*) filter (where ${v.durum} = 'hazir')`.mapWith(Number),
+    })
+    .from(v);
+  return { bayt: Number(s?.bayt ?? 0), bekleyen: Number(s?.bekleyen ?? 0), adet: s?.adet ?? 0, sinir };
+}
+
+function yerYok(d: DepoKullanimi, boyut: number | undefined): IsKurali {
+  return new IsKurali(
+    `Video deposunda ${boyut ? `bu videoya (${boyutMetni(boyut)})` : "yeni videoya"} yer yok. Toplam ${boyutMetni(d.sinir)}, dolu olan ${boyutMetni(d.bayt + d.bekleyen)}${d.bekleyen ? " (şu anda yüklenenler dahil)" : ""}. Videolar sayfasından artık gerekmeyenleri sil ya da Ayarlar'da yayınlanan videoların daha erken silinmesini seç.`,
+  );
+}
+
+/**
+ * Depoya bakar ve sonucu Masa'daki uyarı için saklar. Çalışıyorsa null döner.
+ * `hizli`: bilinen bir sorun yoksa yazma denemesi yapmaz, yalnızca sorar.
+ */
+export async function depoyuKontrolEt(s: { hizli?: boolean } = {}): Promise<string | null> {
+  const onceki = await ayarOku("depoSorunu");
+  const sorun = !depoBagli() ? null : s.hizli && !onceki ? await depoyaSor() : await depoyuDene();
+  if (sorun !== onceki) await ayarYaz("depoSorunu", sorun);
+  return sorun;
+}
+
+const COK_BUYUK = `Video en fazla ${boyutMetni(EN_BUYUK_VIDEO)} olabilir.`;
 
 export type YeniVideo = {
   ad: string;
@@ -99,28 +150,55 @@ function adiDuzenle(ad: string): string {
   return temiz;
 }
 
-/** Yükleme başlamadan önce kaydı açar ve dosyanın depodaki yerini belirler. */
-export async function yuklemeYeriAc(y: YeniVideo, dakika: number): Promise<Video & { dosyaYolu: string; tur: string }> {
+/** Yeri açılmış yükleme. `enBuyuk`: depoda kalan yere göre bu dosyanın olabileceği en büyük boyut. */
+export type AcilanYukleme = Video & { dosyaYolu: string; tur: string; enBuyuk: number };
+
+/**
+ * Yükleme başlamadan önce kaydı açar ve dosyanın depodaki yerini belirler.
+ * Bütün yükleme yolları buradan geçer: depo sınırı aşılırsa Vercel depoyu 30 gün
+ * kapatıyor ve hiçbir yayın çıkamıyor.
+ */
+export async function yuklemeYeriAc(y: YeniVideo, dakika: number): Promise<AcilanYukleme> {
   const tur = y.tur || "video/mp4";
   if (!(VIDEO_TURLERI as readonly string[]).includes(tur)) throw new IsKurali("Yalnızca MP4 ve MOV videoları yüklenebilir.");
-  if (y.boyut && y.boyut > EN_BUYUK_VIDEO) throw new IsKurali(`Video en fazla ${EN_BUYUK_VIDEO / MB} MB olabilir.`);
+  if (y.boyut && y.boyut > EN_BUYUK_VIDEO) throw new IsKurali(COK_BUYUK);
+  const ad = adiDuzenle(y.ad);
   const id = yeniKimlik("vid");
   const db = await veritabani();
+  const sinir = await depoSiniri();
+  return db.transaction(async (tx) => {
+    // Aynı anda gelen yüklemeler kalan yeri birlikte "boş" görmesin.
+    await tx.execute(sql`select pg_advisory_xact_lock(724613002)`);
+    const depo = await doluluk(tx, sinir);
+    const kalan = depo.sinir - depo.bayt - depo.bekleyen;
+    if (kalan < (y.boyut ?? MB)) throw yerYok(depo, y.boyut);
+    const [v] = await tx
+      .insert(sema.videolar)
+      .values({
+        id,
+        ad,
+        notlar: y.notlar?.trim().slice(0, 4000) ?? "",
+        markaId: y.markaId ?? null,
+        kaynak: y.kaynak,
+        tur,
+        boyut: y.boyut ?? null,
+        dosyaYolu: videoYolu(id, tur),
+        durum: "yukleniyor",
+        yuklemeBitis: new Date(Date.now() + dakika * 60_000),
+      })
+      .returning();
+    return { ...v, enBuyuk: Math.min(EN_BUYUK_VIDEO, kalan) } as AcilanYukleme;
+  });
+}
+
+/** Yarıda kalan yüklemenin kaydını kaldırır; ayrılan yer hemen boşalır. */
+export async function yuklemedenVazgec(id: string): Promise<void> {
+  const db = await veritabani();
   const [v] = await db
-    .insert(sema.videolar)
-    .values({
-      id,
-      ad: adiDuzenle(y.ad),
-      notlar: y.notlar?.trim().slice(0, 4000) ?? "",
-      markaId: y.markaId ?? null,
-      kaynak: y.kaynak,
-      tur,
-      dosyaYolu: videoYolu(id, tur),
-      durum: "yukleniyor",
-      yuklemeBitis: new Date(Date.now() + dakika * 60_000),
-    })
-    .returning();
-  return v as Video & { dosyaYolu: string; tur: string };
+    .delete(sema.videolar)
+    .where(and(eq(sema.videolar.id, id), eq(sema.videolar.durum, "yukleniyor")))
+    .returning({ yol: sema.videolar.dosyaYolu });
+  if (v) await dosyaSil([v.yol]).catch(() => {});
 }
 
 async function bozuldu(v: Video, neden: string): Promise<Video> {
@@ -128,7 +206,7 @@ async function bozuldu(v: Video, neden: string): Promise<Video> {
   await dosyaSil([v.dosyaYolu]).catch(() => {});
   const [yeni] = await db
     .update(sema.videolar)
-    .set({ durum: "hata", hata: neden, guncellendi: new Date() })
+    .set({ durum: "hata", hata: neden, boyut: null, guncellendi: new Date() })
     .where(and(eq(sema.videolar.id, v.id), eq(sema.videolar.durum, "yukleniyor")))
     .returning();
   return yeni ?? v;
@@ -148,7 +226,7 @@ export async function yuklemeyiTamamla(id: string, kim: Kim): Promise<Video> {
     if (v.yuklemeBitis && v.yuklemeBitis.getTime() + 60 * 60_000 < Date.now()) return bozuldu(v, "Yükleme tamamlanmadı.");
     return v;
   }
-  if (dosya.boyut > EN_BUYUK_VIDEO) return bozuldu(v, `Video en fazla ${EN_BUYUK_VIDEO / MB} MB olabilir.`);
+  if (dosya.boyut > EN_BUYUK_VIDEO) return bozuldu(v, COK_BUYUK);
   let bilgi;
   try {
     bilgi = await mp4Bilgisi(dosya.boyut, (bas, son) => parcaOku(dosya.url, bas, son));
@@ -218,7 +296,7 @@ async function adresiAc(adres: string) {
  * İnternetteki bir videoyu depoya kopyalar. Adres hemen denetlenir ve kayıt
  * açılır; dosyanın kendisi `bitis` ile arkadan gelir, belleğe alınmadan akıtılır.
  */
-export async function adrestenEkle(y: YeniVideo & { adres: string }, kim: Kim): Promise<{ kayit: Video; bitis: Promise<Video> }> {
+export async function adrestenEkle(y: YeniVideo & { adres: string }, kim: Kim, sureMs = INDIRME_SURESI_MS): Promise<{ kayit: Video; bitis: Promise<Video> }> {
   const { basliklar, govde } = await adresiAc(y.adres);
   const birak = (mesaj: string) => {
     govde.destroy();
@@ -229,33 +307,45 @@ export async function adrestenEkle(y: YeniVideo & { adres: string }, kim: Kim): 
     throw birak(tur === "text/html" ? "Bu adres bir video dosyası değil, bir web sayfası açıyor. Dosyanın kendisini indiren adresi ver." : `Bu adres video değil, "${tur}" türünde bir dosya veriyor.`);
   }
   const boyut = Number(basliklar["content-length"] ?? 0);
-  if (boyut > EN_BUYUK_VIDEO) throw birak(`Video en fazla ${EN_BUYUK_VIDEO / MB} MB olabilir, bu dosya ${Math.round(boyut / MB)} MB.`);
+  if (boyut > EN_BUYUK_VIDEO) throw birak(`${COK_BUYUK} Bu dosya ${boyutMetni(boyut)}.`);
   try {
-    const kayit = await yuklemeYeriAc({ ...y, tur: tur === "video/quicktime" ? tur : "video/mp4" }, 15);
-    return { kayit, bitis: depoyaAkit(kayit, govde, kim) };
+    const kayit = await yuklemeYeriAc({ ...y, tur: tur === "video/quicktime" ? tur : "video/mp4", boyut: boyut || undefined }, 15);
+    return { kayit, bitis: depoyaAkit(kayit, govde, kim, sureMs) };
   } catch (hata) {
     govde.destroy();
     throw hata;
   }
 }
 
-async function depoyaAkit(kayit: Video & { dosyaYolu: string; tur: string }, govde: Readable, kim: Kim): Promise<Video> {
+/** Vercel bir işi 300 saniyede keser. Kesilmeden önce biz bırakırız ki kayıtta nedeni yazsın. */
+const INDIRME_SURESI_MS = 260_000;
+
+async function depoyaAkit(kayit: AcilanYukleme, govde: Readable, kim: Kim, sureMs: number): Promise<Video> {
   let gelen = 0;
+  let neden: IsKurali | null = null;
+  const birak = (mesaj: string) => (neden = new IsKurali(mesaj));
   const olcer = new Transform({
     transform(parca: Buffer, _kodlama, geri) {
       gelen += parca.byteLength;
-      if (gelen > EN_BUYUK_VIDEO) geri(new IsKurali(`Video en fazla ${EN_BUYUK_VIDEO / MB} MB olabilir.`));
-      else geri(null, parca);
+      if (gelen <= kayit.enBuyuk) geri(null, parca);
+      else geri(birak(gelen > EN_BUYUK_VIDEO ? COK_BUYUK : "Video deposunda bu videoya yetecek yer kalmadı. Videolar sayfasından artık gerekmeyenleri sil."));
     },
   });
   // Kaynak koparsa hata `olcer` akışına taşınır ve aşağıda yakalanır.
   pipeline(govde, olcer, () => {});
+  const saat = setTimeout(() => {
+    olcer.destroy(birak(`Karşı sunucu çok yavaş; 4 dakikada yalnızca ${boyutMetni(gelen)} indi. Dosyayı bilgisayarına indirip panelden yükle.`));
+  }, sureMs);
   try {
-    await dosyaYaz(kayit.dosyaYolu, Readable.toWeb(olcer) as ReadableStream, kayit.tur);
+    // Depo tarafı takılırsa da aynı sürede bırakılır.
+    await dosyaYaz(kayit.dosyaYolu, Readable.toWeb(olcer) as ReadableStream, kayit.tur, sureMs + 5_000);
   } catch (hata) {
     govde.destroy();
-    await bozuldu(kayit, hata instanceof IsKurali ? hata.message : "Video indirilirken bağlantı koptu.");
-    throw hata instanceof IsKurali ? hata : new IsKurali("Video indirilirken bağlantı koptu. Yeniden dene.");
+    const bilinen = neden ?? (hata instanceof DepoHatasi ? new IsKurali(hata.message) : new IsKurali("Video indirilirken bağlantı koptu. Yeniden dene."));
+    await bozuldu(kayit, bilinen.message);
+    throw bilinen;
+  } finally {
+    clearTimeout(saat);
   }
   const v = await yuklemeyiTamamla(kayit.id, kim);
   if (v.durum !== "hazir") throw new IsKurali(v.hata ?? "Video depoya yazılamadı. Yeniden dene.");
@@ -278,27 +368,45 @@ export async function videoGuncelle(id: string, y: { ad?: string; notlar?: strin
   return v;
 }
 
-async function resimYaz(id: string, dosya: Buffer, tur: string, alan: "kapak" | "kareler"): Promise<Video> {
+/** Kayıt değişikliğini saran işlem: kapağın bağlı olduğu paylaşımlar aynı işlemde güncellenebilsin. */
+type Uygulayici = (yaz: (db: Pick<Islem, "update">) => Promise<void>) => Promise<void>;
+
+async function resimYaz(id: string, dosya: Buffer, tur: string, s: { alan: "kapak" | "kareler"; secildi?: boolean; uygula?: Uygulayici }): Promise<Video> {
   if (!(KAPAK_TURLERI as readonly string[]).includes(tur)) throw new IsKurali("Kapak JPG, PNG ya da WebP olmalı.");
-  if (dosya.byteLength > EN_BUYUK_KAPAK) throw new IsKurali(`Kapak en fazla ${EN_BUYUK_KAPAK / MB} MB olabilir.`);
+  if (dosya.byteLength > EN_BUYUK_RESIM) throw new IsKurali(`Kapak en fazla ${EN_BUYUK_RESIM / MB} MB olabilir.`);
   const eski = await videoGetir(id);
   if (!eski) throw new IsKurali("Video bulunamadı.");
-  const yazilan = await dosyaYaz(kapakYolu(id, tur), dosya, tur);
-  const db = await veritabani();
-  const [v] = await db
-    .update(sema.videolar)
-    .set({ ...(alan === "kapak" ? { kapakUrl: yazilan.url, kapakYolu: yazilan.yol } : { karelerUrl: yazilan.url, karelerYolu: yazilan.yol }), guncellendi: new Date() })
-    .where(eq(sema.videolar.id, id))
-    .returning();
-  await dosyaSil([alan === "kapak" ? eski.kapakYolu : eski.karelerYolu]).catch(() => {});
-  return v!;
+  const jpg = await kapagaCevir(dosya, tur);
+  const { url, yol } = await dosyaYaz(kapakYolu(id), jpg, "image/jpeg");
+  const uygula: Uygulayici = s.uygula ?? (async (yaz) => yaz(await veritabani()));
+  try {
+    await uygula(async (db) => {
+      await db
+        .update(sema.videolar)
+        .set({
+          ...(s.alan === "kapak"
+            ? { kapakUrl: url, kapakYolu: yol, kapakBoyut: jpg.byteLength, kapakSecildi: s.secildi ?? false }
+            : { karelerUrl: url, karelerYolu: yol, karelerBoyut: jpg.byteLength }),
+          guncellendi: new Date(),
+        })
+        .where(eq(sema.videolar.id, id));
+    });
+  } catch (hata) {
+    await dosyaSil([yol]).catch(() => {});
+    throw hata;
+  }
+  await dosyaSil([s.alan === "kapak" ? eski.kapakYolu : eski.karelerYolu]).catch(() => {});
+  return (await videoGetir(id))!;
 }
 
-/** Kapak, tarayıcıda videodan alınan karedir. Instagram ve YouTube'a da gönderilir. */
-export const kapakYaz = (id: string, dosya: Buffer, tur: string): Promise<Video> => resimYaz(id, dosya, tur, "kapak");
+/**
+ * Videonun kapağı. Instagram'a her zaman, YouTube'a yalnızca `secildi` ise gider;
+ * videodan kendiliğinden alınan kareyi YouTube zaten kendisi seçer.
+ */
+export const kapakYaz = (id: string, dosya: Buffer, tur: string, s: { secildi: boolean; uygula?: Uygulayici }): Promise<Video> => resimYaz(id, dosya, tur, { alan: "kapak", ...s });
 
 /** Videonun kare özeti: Claude'un videoyu görmesi için */
-export const karelerYaz = (id: string, dosya: Buffer, tur: string): Promise<Video> => resimYaz(id, dosya, tur, "kareler");
+export const karelerYaz = (id: string, dosya: Buffer, tur: string): Promise<Video> => resimYaz(id, dosya, tur, { alan: "kareler" });
 
 function resimTuru(b: Buffer): string | null {
   if (b[0] === 0xff && b[1] === 0xd8) return "image/jpeg";
@@ -307,8 +415,8 @@ function resimTuru(b: Buffer): string | null {
   return null;
 }
 
-/** İnternetteki bir resmi kapak yapar. */
-export async function kapakAdresten(id: string, adres: string): Promise<Video> {
+/** İnternetteki bir resmi kapak yapar. Paylaşımı olan videoda `kapakDegistir` (lib/paylasimlar.ts) kullanılır. */
+export async function kapakAdresten(id: string, adres: string, uygula?: Uygulayici): Promise<Video> {
   if (!(await videoGetir(id))) throw new IsKurali("Video bulunamadı.");
   const { govde } = await adresiAc(adres);
   const parcalar: Buffer[] = [];
@@ -316,7 +424,7 @@ export async function kapakAdresten(id: string, adres: string): Promise<Video> {
   try {
     for await (const p of govde as AsyncIterable<Buffer>) {
       boyut += p.byteLength;
-      if (boyut > EN_BUYUK_KAPAK) throw new IsKurali(`Kapak en fazla ${EN_BUYUK_KAPAK / MB} MB olabilir.`);
+      if (boyut > EN_BUYUK_RESIM) throw new IsKurali(`Kapak en fazla ${EN_BUYUK_RESIM / MB} MB olabilir.`);
       parcalar.push(p);
     }
   } catch (hata) {
@@ -326,7 +434,7 @@ export async function kapakAdresten(id: string, adres: string): Promise<Video> {
   const resim = Buffer.concat(parcalar);
   const tur = resimTuru(resim);
   if (!tur) throw new IsKurali("Bu adres JPG, PNG ya da WebP türünde bir resim vermiyor.");
-  return kapakYaz(id, resim, tur);
+  return kapakYaz(id, resim, tur, { secildi: true, uygula });
 }
 
 /** Videoyu siler. Bekleyen paylaşımı varsa silmez; geçmiş paylaşımı varsa yalnızca dosyayı siler. */
@@ -345,7 +453,19 @@ export async function videoSil(id: string, kim: Kim): Promise<void> {
   if (paylasimlar.length) {
     await db
       .update(sema.videolar)
-      .set({ durum: "temizlendi", temizlendi: new Date(), dosyaUrl: null, dosyaYolu: null, kapakUrl: null, kapakYolu: null, karelerUrl: null, karelerYolu: null, guncellendi: new Date() })
+      .set({
+        durum: "temizlendi",
+        temizlendi: new Date(),
+        dosyaUrl: null,
+        dosyaYolu: null,
+        kapakUrl: null,
+        kapakYolu: null,
+        kapakBoyut: null,
+        karelerUrl: null,
+        karelerYolu: null,
+        karelerBoyut: null,
+        guncellendi: new Date(),
+      })
       .where(eq(sema.videolar.id, id));
   } else {
     await db.delete(sema.videolar).where(eq(sema.videolar.id, id));
@@ -365,7 +485,7 @@ export async function yayinlananlariTemizle(gun: number): Promise<number> {
     .leftJoin(h, eq(h.paylasimId, p.id))
     .where(and(eq(p.videoId, sema.videolar.id), or(inArray(p.durum, ["taslak", "onay_bekliyor", "duzeltme"]), and(eq(p.durum, "onaylandi"), or(inArray(h.durum, BITMEMIS), gt(h.bitti, sinir))))));
   const biten = await db
-    .select({ id: sema.videolar.id, yol: sema.videolar.dosyaYolu })
+    .select({ id: sema.videolar.id, yol: sema.videolar.dosyaYolu, kareler: sema.videolar.karelerYolu })
     .from(sema.videolar)
     .where(
       and(
@@ -378,8 +498,12 @@ export async function yayinlananlariTemizle(gun: number): Promise<number> {
     )
     .limit(50);
   for (const v of biten) {
-    await dosyaSil([v.yol]);
-    await db.update(sema.videolar).set({ durum: "temizlendi", temizlendi: new Date(), dosyaUrl: null, dosyaYolu: null, guncellendi: new Date() }).where(eq(sema.videolar.id, v.id));
+    // Kapak listelerde görünmeye devam eder; kare özeti yalnızca metin yazarken gerekliydi.
+    await dosyaSil([v.yol, v.kareler]);
+    await db
+      .update(sema.videolar)
+      .set({ durum: "temizlendi", temizlendi: new Date(), dosyaUrl: null, dosyaYolu: null, karelerUrl: null, karelerYolu: null, karelerBoyut: null, guncellendi: new Date() })
+      .where(eq(sema.videolar.id, v.id));
   }
   return biten.length;
 }

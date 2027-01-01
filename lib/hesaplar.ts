@@ -1,14 +1,14 @@
 import { and, asc, count, eq, getTableColumns, inArray, ne, sql } from "drizzle-orm";
 import { sema, veritabani } from "./db/baglanti";
 import type { Hesap } from "./db/sema";
-import { coz, ozet as ozetle, rastgele, sifrele } from "./guvenlik/sifreleme";
+import { coz, ozet as ozetle, rastgele, SifreCozulemedi, sifrele } from "./guvenlik/sifreleme";
 import { IsKurali } from "./hata";
 import { yeniKimlik } from "./kimlik";
 import { olayYaz } from "./olay";
 import { BAGLANTI } from "./platformlar/kayit";
-import { metaAdaylari, metaJetonunuDenetle, metaJetonunuUzat, type JetonBilgisi } from "./platformlar/meta";
+import { metaAdaylari, metaJetonunuDenetle, metaJetonunuUzat, yayinIzniEksik, type JetonBilgisi } from "./platformlar/meta";
 import { PlatformHatasi, type Aday, type Uygulama } from "./platformlar/ortak";
-import { PLATFORM_ADI, PLATFORMLAR, type Platform } from "./platformlar/tipler";
+import { PLATFORM_ADI, PLATFORMLAR, uygulamasi, type Platform } from "./platformlar/tipler";
 import { metaJetonuOku, metaJetonuYaz, uygulamaDurumlari, uygulamaGerekli } from "./uygulamalar";
 
 const { erisim: _erisim, yenileme: _yenileme, ...gorunen } = getTableColumns(sema.hesaplar);
@@ -46,6 +46,11 @@ export async function hesapGetirTam(id: string): Promise<Hesap | null> {
 
 /** İzin ekranından ya da Meta jetonundan gelen hesapları panele ekler; varsa günceller. */
 export async function adaylariKaydet(secilen: { aday: Aday; markaId?: string | null }[]): Promise<HesapGorunum[]> {
+  const eksikli = secilen.find(({ aday }) => yayinIzniEksik(aday.platform, aday.kapsamlar).length > 0);
+  if (eksikli) {
+    const eksik = yayinIzniEksik(eksikli.aday.platform, eksikli.aday.kapsamlar).join(", ");
+    throw new IsKurali(`${eksikli.aday.ad} eklenemedi: Meta jetonunda ${PLATFORM_ADI[eksikli.aday.platform]} için yayın izni yok (${eksik}). Bu izinleri de işaretleyip yeni bir jeton üret.`);
+  }
   const db = await veritabani();
   const sonuc: HesapGorunum[] = [];
   for (const { aday, markaId } of secilen) {
@@ -172,6 +177,44 @@ export async function yenidenBaglaIsaretle(hesap: Pick<Hesap, "id" | "ad" | "pla
   }
 }
 
+const ACILAMADI = "GIZLI_ANAHTAR değiştiği için bu hesabın izni açılamıyor. Hesabı yeniden bağla.";
+
+/**
+ * GIZLI_ANAHTAR değiştiyse hesaplar "bağlı" görünüp yayın saatinde düşmesin. Uygulamanın kendi
+ * bilgisi de açılamıyorsa hesaba dokunulmaz: Masa zaten uyarır ve eski anahtar geri yazılırsa
+ * her şey kendiliğinden düzelir.
+ */
+export async function acilamayanIzinleriIsaretle(): Promise<void> {
+  const uygulamalar = await uygulamaDurumlari();
+  const db = await veritabani();
+  const bagli = await db
+    .select()
+    .from(sema.hesaplar)
+    .where(and(eq(sema.hesaplar.baglantiTuru, "api"), eq(sema.hesaplar.durum, "bagli")));
+  for (const h of bagli) {
+    if (!uygulamalar[uygulamasi(h.platform)].kurulu) continue;
+    try {
+      if (h.erisim) coz(h.erisim, baglam(h.platform, h.hariciKimlik, "erisim"));
+    } catch (hata) {
+      if (!(hata instanceof SifreCozulemedi)) throw hata;
+      await yenidenBaglaIsaretle(h, ACILAMADI);
+    }
+  }
+}
+
+/** Platforma istek atan her işin ihtiyacı: uygulama bilgisi ve hesabın geçerli anahtarı. */
+export async function hesapBaglantisi(hesap: Hesap): Promise<{ uygulama: Uygulama; jeton: string }> {
+  let uygulama: Uygulama | null = null;
+  try {
+    uygulama = await uygulamaGerekli(uygulamasi(hesap.platform));
+    return { uygulama, jeton: await hesapJetonu(hesap, uygulama) };
+  } catch (hata) {
+    if (!(hata instanceof SifreCozulemedi)) throw hata;
+    // Uygulama bilgisi açılıyor ama hesabınki açılmıyorsa hesap eski anahtarla kalmıştır.
+    throw uygulama ? new PlatformHatasi(ACILAMADI, { kod: "anahtar_degismis", yenidenBagla: true }) : new PlatformHatasi(hata.message, { kod: "anahtar_degismis", kalici: true });
+  }
+}
+
 /** Platform "oturum geçersiz" dedi: bir sonraki kullanımda önce yenilensin. */
 export async function jetonuEskit(hesapId: string): Promise<void> {
   const db = await veritabani();
@@ -250,7 +293,7 @@ async function metaJetonunuIsle(uygulama: Uygulama, eldeki: string, eldekiBilgi:
     }
   }
   const adaylar = await metaAdaylari(uygulama, jeton, bilgi);
-  await metaJetonuYaz(jeton, bilgi.bitis);
+  await metaJetonuYaz(jeton, bilgi.bitis, bilgi.eksik);
   await tazele(adaylar);
   return { adaylar, bilgi };
 }
@@ -357,6 +400,21 @@ export async function baglamayiTamamla(platform: Platform, durum: string, kod: s
     bitis: new Date(Date.now() + ISTEK_OMRU_DK * 60_000),
   });
   return secim;
+}
+
+/**
+ * İzin panelde zaten ekli hesaplar için verildiyse hemen kaydedilir; yönetici bir de
+ * seçim ekranını onaylamak zorunda kalmaz. Hepsi ekliyse onları, yeni hesap varsa null döner.
+ */
+export async function eklileriYenile(secim: string): Promise<HesapGorunum[] | null> {
+  const s = await secimiOku(secim);
+  if (!s) return null;
+  const kayitli = await hesaplariGetir();
+  const ekli = s.adaylar.filter((a) => kayitli.some((h) => h.platform === a.platform && h.hariciKimlik === a.hariciKimlik));
+  const yenilenen = await adaylariKaydet(ekli.map((aday) => ({ aday })));
+  if (ekli.length < s.adaylar.length) return null;
+  await secimiSil(secim);
+  return yenilenen;
 }
 
 /** Seçim ekranında gösterilecek hesaplar. */

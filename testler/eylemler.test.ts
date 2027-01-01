@@ -25,6 +25,7 @@ const hesaplar = await import("@/app/(panel)/hesaplar/eylemler");
 const kurulum = await import("@/app/(panel)/kurulum/eylemler");
 const ayarlar = await import("@/app/(panel)/ayarlar/eylemler");
 const claude = await import("@/app/(panel)/claude/eylemler");
+const ariza = await import("@/app/(panel)/ariza");
 const izin = await import("@/app/oauth/yetkilendir/eylem");
 const P = await import("@/lib/paylasimlar");
 const { uygulamaDurumlari } = await import("@/lib/uygulamalar");
@@ -69,7 +70,7 @@ const olmadi = async (s: Promise<EylemSonucu>) => {
 
 describe("oturum", () => {
   it("giriş yapmamış ya da çerezi uyduran biri hiçbir işlemi çalıştıramaz", async () => {
-    const moduller: Record<string, unknown>[] = [paylasim, video, hesaplar, kurulum, ayarlar, claude, izin];
+    const moduller: Record<string, unknown>[] = [paylasim, video, hesaplar, kurulum, ayarlar, claude, izin, ariza];
     const islemler = moduller.flatMap((m) => Object.entries(m).filter(([, f]) => typeof f === "function")) as [string, (g: unknown) => Promise<unknown>][];
     expect(islemler.length).toBeGreaterThan(30);
     for (const cerez of [undefined, "9999999999.aaaa.bbbb", ""]) {
@@ -84,6 +85,7 @@ describe("oturum", () => {
     const dosyalar = globSync("app/**/*.ts").filter((d) => readFileSync(d, "utf8").startsWith('"use server"'));
     expect(dosyalar.sort()).toEqual(
       [
+        "app/(panel)/ariza.ts",
         "app/(panel)/ayarlar/eylemler.ts",
         "app/(panel)/claude/eylemler.ts",
         "app/(panel)/hesaplar/eylemler.ts",
@@ -320,7 +322,7 @@ describe("hesaplar", () => {
   });
 
   it("bağlantıyı denetler ve sonucu söyler", async () => {
-    expect(await olmadi(hesaplar.simdiKontrolEt(form({ id: hesap.youtube.id })))).toMatch(/kurulumu silinmiş/);
+    expect(await olmadi(hesaplar.simdiKontrolEt(form({ id: hesap.youtube.id })))).toMatch(/YouTube kurulumu henüz yapılmamış/);
     await uygulamalariKur();
     expect((await oldu(hesaplar.simdiKontrolEt(form({ id: hesap.youtube.id })))).mesaj).toBe("Bağlantı çalışıyor.");
     dunya.youtube.gecerliJetonlar.clear();
@@ -428,11 +430,14 @@ describe("ayarlar", () => {
   });
 
   it("temizlik süresi ve şimdi temizle", async () => {
-    await oldu(ayarlar.temizligiKaydet(form({ gun: "hic" })));
-    expect(await ayarOku("temizlikGunu")).toBeNull();
-    await oldu(ayarlar.temizligiKaydet(form({ gun: "14" })));
-    expect(await ayarOku("temizlikGunu")).toBe(14);
-    for (const g of ["0", "", "toString", "__proto__"]) await olmadi(ayarlar.temizligiKaydet(form({ gun: g })));
+    await oldu(ayarlar.depoyuKaydet(form({ gun: "hic", sinir: "5" })));
+    expect([await ayarOku("temizlikGunu"), await ayarOku("depoSiniriGb")]).toEqual([null, 5]);
+    await oldu(ayarlar.depoyuKaydet(form({ gun: "14", sinir: "1" })));
+    expect([await ayarOku("temizlikGunu"), await ayarOku("depoSiniriGb")]).toEqual([14, 1]);
+    for (const g of ["0", "", "toString", "__proto__"]) {
+      await olmadi(ayarlar.depoyuKaydet(form({ gun: g, sinir: "1" })));
+      await olmadi(ayarlar.depoyuKaydet(form({ gun: "7", sinir: g })));
+    }
 
     const db = await veritabani();
     const yayinli = await videoKoy(dunya);

@@ -18,6 +18,8 @@ const KAPSAM = "https://www.googleapis.com/auth/youtube";
 /** Google parçaların 256 KB'ın katı olmasını ister. */
 const PARCA = 8 * 1024 * 1024;
 
+const YOUTUBE_KAPALI = "YouTube bağlantısı Google'da açılmamış. Kurulum > YouTube sayfasının 2. adımında Enable de, birkaç dakika bekleyip yeniden dene.";
+
 const HATALAR: Record<string, string> = {
   uploadLimitExceeded: "Bu kanal YouTube'un günlük video sınırına ulaştı. 24 saat sonra yeniden dene.",
   quotaExceeded: "YouTube'un günlük kullanım sınırı doldu. Sınır her gün sabah saatlerinde yenilenir; sonra yeniden dene.",
@@ -25,7 +27,9 @@ const HATALAR: Record<string, string> = {
   invalidDescription: "YouTube açıklamayı kabul etmedi. Çok uzun ya da < > içeriyor olabilir.",
   invalidTags: "YouTube etiketleri kabul etmedi. Etiketleri kısalt.",
   invalidCategoryId: "YouTube seçilen kategoriyi kabul etmedi. Başka bir kategori seç.",
-  youtubeSignupRequired: "Bu Google hesabında YouTube kanalı yok.",
+  youtubeSignupRequired: "Bu Google hesabında YouTube kanalı yok. Kanalın başka bir hesaptaysa Yeniden dene deyip onu seç; yoksa önce YouTube'da kanal aç.",
+  accessNotConfigured: YOUTUBE_KAPALI,
+  SERVICE_DISABLED: YOUTUBE_KAPALI,
   forbiddenPrivacySetting: "Bu kanal seçilen görünürlüğe izin vermiyor.",
 };
 
@@ -46,7 +50,13 @@ const yetki = (jeton: string) => ({ authorization: `Bearer ${jeton}` });
 
 function googleHatasi(y: Yanit, neYaparken: string): PlatformHatasi {
   const h = nesne(nesne(y.veri).error);
-  const neden = yazi(dizi(h.errors)[0]?.reason) ?? yazi(h.status) ?? `http_${y.durum}`;
+  const neden =
+    yazi(dizi(h.errors)[0]?.reason) ??
+    dizi(h.details)
+      .map((d) => yazi(d.reason))
+      .find(Boolean) ??
+    yazi(h.status) ??
+    `http_${y.durum}`;
   if (y.durum === 401 && neden !== "youtubeSignupRequired") {
     return new PlatformHatasi("YouTube oturumu yenilenmeli.", { kod: "jeton" });
   }
@@ -56,10 +66,7 @@ function googleHatasi(y: Yanit, neYaparken: string): PlatformHatasi {
     return new PlatformHatasi("YouTube izni eksik. Kanalı yeniden bağla.", { kod: neden, yenidenBagla: true });
   }
   const gecici = y.durum >= 500 || y.durum === 429 || neden === "rateLimitExceeded" || neden === "userRateLimitExceeded";
-  const ayrinti = yazi(h.message)
-    ?.replace(/<[^>]*>/g, "")
-    .slice(0, 200);
-  return new PlatformHatasi(`YouTube ${neYaparken} sorun çıkardı${ayrinti ? `: ${ayrinti}` : "."}`, { kod: neden, kalici: !gecici });
+  return new PlatformHatasi(`YouTube ${neYaparken} sorun çıkardı.`, { kod: neden, kalici: !gecici, teknik: yazi(h.message)?.replace(/<[^>]*>/g, "") });
 }
 
 async function kanalimiGetir(jeton: string) {
@@ -112,7 +119,7 @@ export const youtubeBaglanti: BaglantiModulu = {
     });
     const v = nesne(y.veri);
     const erisim = yazi(v.access_token);
-    if (y.durum !== 200 || !erisim) throw jetonHatasi(v);
+    if (y.durum !== 200 || !erisim) throw jetonHatasi(v, y.durum);
     const kapsamlar = (yazi(v.scope) ?? "").split(" ").filter(Boolean);
     if (!kapsamlar.includes(KAPSAM)) {
       throw new PlatformHatasi("YouTube izni verilmemiş. Yeniden bağla ve izin ekranında onay ver.", { kod: "izin", kalici: true });
@@ -153,7 +160,7 @@ export const youtubeBaglanti: BaglantiModulu = {
     });
     const v = nesne(y.veri);
     const erisim = yazi(v.access_token);
-    if (y.durum !== 200 || !erisim) throw jetonHatasi(v, y.durum);
+    if (y.durum !== 200 || !erisim) throw jetonHatasi(v, y.durum, true);
     const omur = sayi(v.refresh_token_expires_in);
     return {
       erisim,
@@ -164,18 +171,22 @@ export const youtubeBaglanti: BaglantiModulu = {
   },
 };
 
-function jetonHatasi(v: Record<string, unknown>, durum = 400): PlatformHatasi {
+function jetonHatasi(v: Record<string, unknown>, durum: number, yenileme = false): PlatformHatasi {
   const kod = yazi(v.error) ?? "jeton_alinamadi";
   if (kod === "invalid_grant") {
     return new PlatformHatasi("YouTube bağlantısının süresi dolmuş ya da izin geri alınmış. Kanalı yeniden bağla.", { kod, yenidenBagla: true });
   }
-  if (kod === "invalid_client" || kod === "unauthorized_client") {
+  if (yenileme && kod === "unauthorized_client") {
+    // Anahtar doğru ama izin başka bir uygulamadan alınmış.
+    return new PlatformHatasi("Google uygulaman değişmiş. Kanalı yeniden bağla.", { kod, yenidenBagla: true });
+  }
+  if (kod === "invalid_client" || kod === "unauthorized_client" || kod === "deleted_client") {
     return new PlatformHatasi("Google uygulamasının kimliği ya da gizli anahtarı yanlış. Kurulum ekranından düzelt.", { kod, kalici: true });
   }
   if (kod === "redirect_uri_mismatch") {
     return new PlatformHatasi("Google'daki yönlendirme adresi panelinkiyle aynı değil. Kurulum ekranındaki adresi kopyalayıp ekle.", { kod, kalici: true });
   }
-  return new PlatformHatasi(`Google izin vermedi: ${yazi(v.error_description) ?? kod}`, { kod, kalici: durum < 500 });
+  return new PlatformHatasi("Google izin vermedi. Biraz sonra yeniden dene; sürerse kanalı yeniden bağla.", { kod, kalici: durum < 500, teknik: yazi(v.error_description) ?? kod });
 }
 
 type Adim = { oturum?: string; gonderilen?: number; videoId?: string; gizlilik?: string };

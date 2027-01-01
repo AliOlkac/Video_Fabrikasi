@@ -120,11 +120,16 @@ export function saatte(an: Date, dilim: string): string {
   return `${s}'${BULUNMA[okunan % 10 || okunan] ?? "de"}`;
 }
 
+/** Cümle ortasında: "bugün 19:30", "yarın 09:00", "24 Ocak Cumartesi 19:30" */
+export function cumledeZaman(an: Date, dilim: string, simdi = new Date()): string {
+  const tam = okunakliZaman(an, dilim, simdi);
+  return tam.charAt(0).toLocaleLowerCase("tr") + tam.slice(1);
+}
+
 /** "bugün 19:30'da", "yarın 09:00'da", "24 Ocak Cumartesi 19:30'da" */
 export function okunakliZamanda(an: Date, dilim: string, simdi = new Date()): string {
-  const tam = okunakliZaman(an, dilim, simdi);
-  const gun = tam.slice(0, tam.lastIndexOf(" "));
-  return `${/^\d/.test(gun) ? gun : gun.toLocaleLowerCase("tr")} ${saatte(an, dilim)}`;
+  const tam = cumledeZaman(an, dilim, simdi);
+  return `${tam.slice(0, tam.lastIndexOf(" "))} ${saatte(an, dilim)}`;
 }
 
 /** Yerel takvim gününün başladığı an */

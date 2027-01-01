@@ -8,23 +8,23 @@ import { Bolum, Etiket, Hap, SayfaBasligi } from "@/bilesenler/parcalar";
 import { EylemPenceresi } from "@/bilesenler/pencere";
 import { panelAdresi } from "@/lib/adres";
 import { ayarOku } from "@/lib/ayarlar";
-import { EN_BUYUK_DEPO, MB } from "@/lib/depo";
 import { hesaplariGetir } from "@/lib/hesaplar";
 import { markalariGetir } from "@/lib/markalar";
 import { depoKullanimi } from "@/lib/videolar";
 import { yoneticiGerekli } from "@/lib/yonetici";
 import { CikisDugmesi } from "./cikis";
-import { markayiEkle, paneliKaydet, sahibiKaydet, simdiTemizle, temizligiKaydet } from "./eylemler";
-import { SAAT_DILIMLERI, TEMIZLIK_GUNLERI } from "./secenekler";
+import { depoyuKaydet, markayiEkle, paneliKaydet, sahibiKaydet, simdiTemizle } from "./eylemler";
+import { DEPO_BOYUTLARI, SAAT_DILIMLERI, TEMIZLIK_GUNLERI } from "./secenekler";
 
 export const metadata: Metadata = { title: "Ayarlar" };
 
 export default async function Ayarlar() {
   await yoneticiGerekli();
-  const [markalar, hesaplar, depo, adres, dilim, temizlik, sahipAdi, sahipEposta] = await Promise.all([
+  const [markalar, hesaplar, depo, depoSiniri, adres, dilim, temizlik, sahipAdi, sahipEposta] = await Promise.all([
     markalariGetir(),
     hesaplariGetir(),
     depoKullanimi(),
+    ayarOku("depoSiniriGb"),
     panelAdresi(),
     ayarOku("saatDilimi"),
     ayarOku("temizlikGunu"),
@@ -32,6 +32,7 @@ export default async function Ayarlar() {
     ayarOku("sahipEposta"),
   ]);
   const gun = temizlik === null ? "hic" : String(temizlik);
+  const sinir = String(depoSiniri);
 
   return (
     <div className="max-w-[860px]">
@@ -74,13 +75,13 @@ export default async function Ayarlar() {
       <div id="depo">
         <Bolum baslik="Video deposu">
           <div className="kart p-5 sm:p-6">
-            <DepoGostergesi doluMb={depo.bayt / MB} toplamMb={EN_BUYUK_DEPO / MB} adet={depo.adet} />
-            <EylemFormu key={gun} eylem={temizligiKaydet} className="mt-6 border-t border-cizgi pt-5">
-              <Etiket id="gun" yardim="Yalnızca her hesapta yayınlanmış videoların dosyası silinir. Paylaşım geçmişi ve platformlardaki videolar durur.">
-                Yayınlanan videoların dosyası
-              </Etiket>
-              <div className="flex flex-wrap gap-2.5">
-                <select id="gun" name="gun" defaultValue={gun in TEMIZLIK_GUNLERI ? gun : "7"} aria-describedby="gun-yardim" className="alan flex-1 basis-[220px]">
+            <DepoGostergesi depo={depo} />
+            <EylemFormu key={`${gun}:${sinir}`} eylem={depoyuKaydet} className="mt-6 space-y-5 border-t border-cizgi pt-5">
+              <div>
+                <Etiket id="gun" yardim="Yalnızca her hesapta yayınlanmış videoların dosyası silinir. Paylaşım geçmişi ve platformlardaki videolar durur.">
+                  Yayınlanan videoların dosyası
+                </Etiket>
+                <select id="gun" name="gun" defaultValue={gun in TEMIZLIK_GUNLERI ? gun : "7"} aria-describedby="gun-yardim" className="alan">
                   {Object.entries(TEMIZLIK_GUNLERI)
                     .sort(([a], [b]) => (Number(a) || 999) - (Number(b) || 999))
                     .map(([k, ad]) => (
@@ -89,10 +90,22 @@ export default async function Ayarlar() {
                       </option>
                     ))}
                 </select>
-                <GonderDugmesi tur="cerceve" bekleyen="Kaydediliyor">
-                  Kaydet
-                </GonderDugmesi>
               </div>
+              <div>
+                <Etiket id="sinir" yardim="Vercel'de ücretli plana geçince artır. Ücretsiz planda 1 GB aşılırsa Vercel depoyu 30 gün kapatır; panel bunu önlemek için sınırı aşan videoyu almaz.">
+                  Deponun büyüklüğü
+                </Etiket>
+                <select id="sinir" name="sinir" defaultValue={sinir in DEPO_BOYUTLARI ? sinir : "1"} aria-describedby="sinir-yardim" className="alan">
+                  {Object.entries(DEPO_BOYUTLARI).map(([k, ad]) => (
+                    <option key={k} value={k}>
+                      {ad}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <GonderDugmesi tur="cerceve" bekleyen="Kaydediliyor">
+                Kaydet
+              </GonderDugmesi>
             </EylemFormu>
             <div className="mt-4">
               <EylemPenceresi

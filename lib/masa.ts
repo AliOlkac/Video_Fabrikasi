@@ -1,14 +1,13 @@
 import { count, eq } from "drizzle-orm";
 import { ayarOku } from "./ayarlar";
 import { sema, veritabani } from "./db/baglanti";
-import { EN_BUYUK_DEPO } from "./depo";
 import { hesaplariGetir, type HesapGorunum } from "./hesaplar";
 import { claudeBaglantilari } from "./mcp/jetonlar";
 import { depoBagli } from "./ortam";
 import { paylasimlariGetir, type HedefTam, type PaylasimTam } from "./paylasimlar";
 import { uygulamaDurumlari } from "./uygulamalar";
 import { depoKullanimi } from "./videolar";
-import { gunBasi, yerelGun } from "./zaman";
+import { gunBasi, okunakliZaman, yerelGun } from "./zaman";
 
 /** Ana sayfada ve Claude'un "panel durumu" aracında kullanılan genel görünüm. */
 
@@ -43,13 +42,14 @@ const SENDEN: HedefTam["durum"][] = ["hata", "belirsiz", "elle_bekliyor", "gelen
 export async function masayiGetir(simdi = new Date()): Promise<Masa> {
   const dilim = await ayarOku("saatDilimi");
   const bugunBasi = gunBasi(simdi, dilim);
-  const [bekleyen, yayinlar, senden, hesaplar, uygulamalar, depo, sayilar] = await Promise.all([
+  const [bekleyen, yayinlar, senden, hesaplar, uygulamalar, depo, depoSorunu, sayilar] = await Promise.all([
     paylasimlariGetir({ gorunum: "bekleyen", sinir: 60 }),
     paylasimlariGetir({ bas: bugunBasi, son: new Date(bugunBasi.getTime() + 8 * GUN_MS), sinir: 80 }),
     paylasimlariGetir({ gorunum: "senden_beklenen", sinir: 40 }),
     hesaplariGetir(),
     uygulamaDurumlari(),
     depoKullanimi(),
+    ayarOku("depoSorunu"),
     adimSayilari(),
   ]);
 
@@ -74,15 +74,26 @@ export async function masayiGetir(simdi = new Date()): Promise<Masa> {
 
   if (!depoBagli()) {
     uyari("depo-yok", "Video deposu bağlı değil", "Video yükleyebilmek için Vercel'de Blob deposu açılmalı.", "/kurulum");
-  } else if (depo.bayt > EN_BUYUK_DEPO * 0.8) {
-    uyari("depo-dolu", "Video deposu dolmak üzere", "Eski videoları sil ya da temizlik süresini kısalt. Dolarsa yeni video yüklenemez.", "/ayarlar#depo");
+  } else if (depoSorunu) {
+    uyari("depo-sorun", "Video deposu çalışmıyor", depoSorunu, "/kurulum");
+  } else if (depo.bayt > depo.sinir * 0.8) {
+    uyari("depo-dolu", "Video deposu dolmak üzere", "Yayınlanmış videoları sil ya da daha erken silinmelerini seç. Yer kalmayınca yeni video yüklenemez.", "/ayarlar#depo");
+  }
+  if (Object.values(uygulamalar).some((u) => u.okunamiyor)) {
+    uyari("anahtar", "GIZLI_ANAHTAR değişmiş", "Hesapların izinleri açılamıyor, yayın yapılamaz. Ne yapacağın Kurulum sayfasında yazıyor.", "/kurulum");
   }
   const meta = uygulamalar.meta;
   if (meta.jetonVar && meta.jetonBitis && meta.jetonBitis.getTime() < simdi.getTime() + 7 * GUN_MS) {
     uyari("meta-jeton", "Instagram ve Facebook izni bitmek üzere", "Kendiliğinden yenilenemedi. Yeni jeton üretip yapıştır.", "/kurulum/meta");
   }
-  if (hesaplar.some((h) => h.platform === "youtube" && h.durum === "bagli" && h.yenilemeBitis)) {
-    uyari("youtube-deneme", "YouTube izni her hafta düşecek", "Google uygulaması deneme modunda kalmış. Yayına alınca izin kalıcı olur.", "/kurulum/youtube#yayina-al");
+  for (const h of hesaplar) {
+    if (h.platform !== "youtube" || h.durum !== "bagli" || !h.yenilemeBitis) continue;
+    uyari(
+      `youtube-deneme:${h.id}`,
+      `${h.ad} kanalının izni ${okunakliZaman(h.yenilemeBitis, dilim, simdi)} bitecek`,
+      "Google'da Publish app de, sonra kanalı bir kez yeniden bağla. İki düğme de hesabın sayfasında.",
+      `/hesaplar/${h.id}`,
+    );
   }
 
   return {

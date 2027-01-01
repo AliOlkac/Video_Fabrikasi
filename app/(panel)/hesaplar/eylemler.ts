@@ -2,7 +2,7 @@
 
 import { alan, eylem, type EylemSonucu } from "@/lib/eylem";
 import { IsKurali } from "@/lib/hata";
-import { adaylariKaydet, baglamayiTamamla, elleHesapEkle, hesabiKapat, hesabiMarkayaBagla, hesapGetir, hesapGetirTam, metaHesaplariniBul, secimiOku, secimiSil } from "@/lib/hesaplar";
+import { adaylariKaydet, baglamayiTamamla, eklileriYenile, elleHesapEkle, hesabiKapat, hesabiMarkayaBagla, hesapGetir, hesapGetirTam, metaHesaplariniBul, secimiOku, secimiSil } from "@/lib/hesaplar";
 import { markaBulYaDaEkle, markaGetir } from "@/lib/markalar";
 import { adayAnahtari, platformMu } from "@/lib/platformlar/tipler";
 import { hesabiKontrolEt } from "@/lib/yayin/supur";
@@ -75,13 +75,15 @@ export async function hesabiKaldir(form: FormData): Promise<EylemSonucu> {
   });
 }
 
-/** İzin ekranından dönüldü: kodu hesaba çevirir, seçim ekranına götürür. */
+/** İzin ekranından dönüldü: kodu hesaba çevirir, ekli hesabın iznini yeniler, yenisi için seçim ekranına götürür. */
 export async function baglantiyiTamamla(y: { platform: string; durum: string; kod: string }): Promise<EylemSonucu> {
   return eylem(
     async () => {
       if (!platformMu(y.platform)) throw new IsKurali("Bu platform tanınmıyor.");
       const secim = await baglamayiTamamla(y.platform, String(y.durum), String(y.kod));
-      return { git: `/hesaplar/sec?secim=${secim}` };
+      const yenilenen = await eklileriYenile(secim);
+      if (!yenilenen) return { git: `/hesaplar/sec?secim=${secim}` };
+      return { mesaj: "Bu hesap zaten ekliydi, izni yenilendi.", git: yenilenen.length === 1 ? `/hesaplar/${yenilenen[0]!.id}` : "/hesaplar" };
     },
     { tazele: false },
   );

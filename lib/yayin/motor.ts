@@ -2,14 +2,13 @@ import { and, eq } from "drizzle-orm";
 import { sema, veritabani } from "../db/baglanti";
 import type { Hedef, Hesap, Paylasim, Video } from "../db/sema";
 import { rastgele } from "../guvenlik/sifreleme";
-import { hataMetni, IsKurali } from "../hata";
-import { hesapJetonu, jetonuEskit, yenidenBaglaIsaretle } from "../hesaplar";
+import { AcikHata, hataMetni, IsKurali } from "../hata";
+import { hesapBaglantisi, jetonuEskit, yenidenBaglaIsaretle } from "../hesaplar";
 import { olayYaz } from "../olay";
 import { EN_COK_GECIKME_MS } from "../paylasim-durumu";
 import { YAYIN } from "../platformlar/kayit";
 import { bekle, PlatformHatasi, type YayinSonucu } from "../platformlar/ortak";
-import { PLATFORM_ADI, uygulamasi } from "../platformlar/tipler";
-import { uygulamaGerekli } from "../uygulamalar";
+import { PLATFORM_ADI } from "../platformlar/tipler";
 
 /**
  * Tek bir hesaba tek bir videoyu yayınlar. Doğrunun kaynağı veritabanıdır:
@@ -138,8 +137,7 @@ async function yayinla({ paylasim, hedef, hesap, video }: Alinan, kilit: string,
     if (video.durum !== "hazir" || !video.dosyaUrl) {
       throw new PlatformHatasi("Videonun dosyası depoda yok. Videoyu yeniden yükleyip yeni bir paylaşım hazırla.", { kod: "dosya_yok", kalici: true });
     }
-    const uygulama = await uygulamaGerekli(uygulamasi(hedef.platform));
-    const jeton = await hesapJetonu(hesap, uygulama);
+    const { uygulama, jeton } = await hesapBaglantisi(hesap);
     const sonuc = await YAYIN[hedef.platform].yayinla({
       hedef,
       hesap,
@@ -186,7 +184,7 @@ async function yayinla({ paylasim, hedef, hesap, video }: Alinan, kilit: string,
   }
 
   async function hatayiYaz(hata: unknown): Promise<Yurutme> {
-    const bilinen = hata instanceof PlatformHatasi || hata instanceof IsKurali;
+    const bilinen = hata instanceof AcikHata;
     if (!bilinen) console.error("Yayın sırasında beklenmeyen hata:", hedefId, hata);
     const ph = hata instanceof PlatformHatasi ? hata : null;
     const mesaj = bilinen ? hataMetni(hata) : "Beklenmeyen bir sorun oldu.";
@@ -195,7 +193,7 @@ async function yayinla({ paylasim, hedef, hesap, video }: Alinan, kilit: string,
 
     if (ph?.yenidenBagla) await yenidenBaglaIsaretle(hesap, mesaj);
     if (kod === "jeton") await jetonuEskit(hesap.id);
-    const kalici = ph ? ph.kalici : bilinen;
+    const kalici = ph ? ph.kalici : hata instanceof IsKurali;
     if (kalici || deneme >= EN_COK_DENEME) {
       const metin = kalici ? mesaj : `${mesaj} ${deneme} kez denendi.`;
       await yaz(hedefId, kilit, { ...BIRAK, durum: "hata", asama: null, sonraki: null, deneme, hata: metin, hataKodu: kod });
@@ -248,8 +246,7 @@ export async function hedefiKontrolEt(hedefId: string): Promise<void> {
   const yas = Date.now() - (hedef.bitti ?? hedef.guncellendi).getTime();
   const sonra = (dakika: number) => new Date(Date.now() + dakika * 60_000);
   try {
-    const uygulama = await uygulamaGerekli(uygulamasi(hedef.platform));
-    const jeton = await hesapJetonu(hesap, uygulama);
+    const { uygulama, jeton } = await hesapBaglantisi(hesap);
     const s = await YAYIN[hedef.platform].kontrolEt({ hedef, hesap, jeton, uygulama });
     const ortak = {
       ...(s.hariciKimlik ? { hariciKimlik: s.hariciKimlik } : {}),

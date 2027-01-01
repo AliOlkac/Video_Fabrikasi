@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 import { dosyaAkisi } from "../depo";
 import { dizi, istek, nesne, PlatformHatasi, sayi, yazi, type Aday, type Uygulama, type YayinIsi } from "./ortak";
+import type { Platform } from "./tipler";
 
 /**
  * Instagram ve Facebook tek bir Meta uygulamasıyla ve tek bir jetonla çalışır.
@@ -21,6 +22,12 @@ export const META_IZINLERI = {
   instagram: ["instagram_basic", "instagram_content_publish"],
   istatistik: ["instagram_manage_insights", "read_insights", "pages_manage_engagement"],
 } as const;
+
+/** Bu platformda yayın yapmak için jetonda bulunması gerekip de bulunmayan izinler */
+export function yayinIzniEksik(platform: Platform, izinler: readonly string[]): string[] {
+  const gerekli = platform === "instagram" || platform === "facebook" ? META_IZINLERI[platform] : [];
+  return gerekli.filter((i) => !izinler.includes(i));
+}
 
 type MetaIstegi = {
   jeton: string;
@@ -89,15 +96,16 @@ export function metaHatasi(v: Record<string, unknown>, durum: number, neYaparken
   if ([4, 17, 32, 613, 80001, 80002].includes(kod)) {
     return new PlatformHatasi("Meta çok sık istek yapıldığını söylüyor; biraz sonra yeniden denenecek.", { kod: `meta_${kod}`, bekleSn: 900 });
   }
-  const ayrinti = (yazi(h.error_user_msg) ?? yazi(h.message))?.slice(0, 250);
+  const teknik = yazi(h.error_user_msg) ?? yazi(h.message);
   if (kod === 10 || (kod >= 200 && kod < 300)) {
-    return new PlatformHatasi(`Meta izni eksik${ayrinti ? `: ${ayrinti}` : "."} Jetonu gerekli izinlerle yeniden üretip kurulum ekranına yapıştır.`, { kod: `meta_${kod}`, kalici: true });
+    return new PlatformHatasi("Meta jetonunda bu iş için gereken izin yok. Kurulum sayfasındaki bütün izinleri işaretleyip yeni bir jeton üret ve yapıştır.", {
+      kod: `meta_${kod}`,
+      kalici: true,
+      teknik,
+    });
   }
   const gecici = durum >= 500 || h.is_transient === true || kod === 1 || kod === 2;
-  return new PlatformHatasi(`Meta ${neYaparken} sorun çıkardı${ayrinti ? `: ${ayrinti}` : "."}`, {
-    kod: alt ? `meta_${kod}_${alt}` : `meta_${kod}`,
-    kalici: !gecici,
-  });
+  return new PlatformHatasi(`Meta ${neYaparken} sorun çıkardı.`, { kod: alt ? `meta_${kod}_${alt}` : `meta_${kod}`, kalici: !gecici, teknik });
 }
 
 /** Videonun kalanını Meta'nın yükleme sunucusuna akıtır. Dosya belleğe alınmaz. */
@@ -117,8 +125,7 @@ export async function metayaAkit(is: YayinIsi, adres: string, bas: number, boyut
   const v = nesne(y.veri);
   if (y.durum < 400 && v.success === true) return;
   if (v.error) throw metaHatasi(v, y.durum, neYaparken);
-  const ayrinti = yazi(nesne(v.debug_info).message)?.slice(0, 200);
-  throw new PlatformHatasi(`Meta ${neYaparken} sorun çıkardı${ayrinti ? `: ${ayrinti}` : ` (HTTP ${y.durum}).`}`, { kod: "aktarim" });
+  throw new PlatformHatasi(`Meta ${neYaparken} sorun çıkardı.`, { kod: "aktarim", teknik: yazi(nesne(v.debug_info).message) ?? `HTTP ${y.durum}` });
 }
 
 /** Bütün sayfaları gezerek listenin tamamını getirir. */

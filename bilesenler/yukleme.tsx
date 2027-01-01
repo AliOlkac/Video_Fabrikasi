@@ -4,7 +4,8 @@ import { CircleCheck, FileVideo, LoaderCircle, TriangleAlert, Upload, X } from "
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
-import { yuklemeyiBaslat, yuklemeyiBitir } from "@/app/(panel)/videolar/eylemler";
+import { yuklemeyiBaslat, yuklemeyiBirak, yuklemeyiBitir } from "@/app/(panel)/videolar/eylemler";
+import { boyutMetni, EN_BUYUK_VIDEO, MB } from "@/lib/boyut";
 import { dugmeSinifi } from "./dugme";
 import { kareleriAl } from "./kare";
 import { kareleriGonder } from "./kare-tamamla";
@@ -14,10 +15,8 @@ import { kareleriGonder } from "./kare-tamamla";
  * köşedeki kutuda görünür. Dosya sunucudan geçmeden doğrudan depoya gider.
  */
 
-const MB = 1024 * 1024;
-const EN_BUYUK_MB = 1024;
 /** Bundan büyük dosyalar parça parça gider; bağlantı koparsa yalnızca o parça yeniden yüklenir. */
-const PARCALI_MB = 100;
+const PARCALI = 100 * MB;
 
 type Is = { no: number; ad: string; asama: "sirada" | "yukleniyor" | "denetleniyor" | "bitti" | "hata"; yuzde: number; mesaj?: string; videoId?: string };
 type Baglam = { ekle: (dosyalar: Iterable<File>, markaId?: string) => void };
@@ -40,10 +39,12 @@ export function YuklemeSaglayici({ children }: { children: React.ReactNode }) {
   const yukle = useCallback(
     async (no: number, dosya: File, tur: string, markaId?: string) => {
       const hata = (mesaj: string) => degis(no, { asama: "hata", mesaj });
+      let yarim: string | null = null;
       try {
         const yer = await yuklemeyiBaslat({ ad: dosya.name, tur, boyut: dosya.size, markaId });
         if (!yer.tamam || !yer.veri) return hata(yer.mesaj);
         const { id, yol: hedef } = yer.veri;
+        yarim = id;
         degis(no, { asama: "yukleniyor", videoId: id });
         const [{ uploadPresigned }, kareler] = await Promise.all([import("@vercel/blob/client"), kareleriAl(dosya)]);
         await uploadPresigned(hedef, dosya, {
@@ -51,9 +52,10 @@ export function YuklemeSaglayici({ children }: { children: React.ReactNode }) {
           handleUploadUrl: "/api/yukleme",
           clientPayload: id,
           contentType: tur,
-          multipart: dosya.size > PARCALI_MB * MB,
+          multipart: dosya.size > PARCALI,
           onUploadProgress: ({ percentage }) => degis(no, { yuzde: Math.min(99, Math.round(percentage)) }),
         });
+        yarim = null;
         degis(no, { asama: "denetleniyor", yuzde: 100 });
         const sonuc = await yuklemeyiBitir(id);
         if (!sonuc.tamam) return hata(sonuc.mesaj);
@@ -61,7 +63,9 @@ export function YuklemeSaglayici({ children }: { children: React.ReactNode }) {
         degis(no, { asama: "bitti" });
         yol.refresh();
       } catch {
-        hata("Bağlantı koptu. Dosyayı yeniden seçip dene.");
+        // Yarım kalan dosya depoda yer ayırmaya devam etmesin; sorun depodaysa nedenini de öğreniriz.
+        const neden = yarim ? await yuklemeyiBirak(yarim).catch(() => null) : null;
+        hata(neden?.mesaj ?? (yarim ? "Bağlantı koptu. Dosyayı yeniden seçip dene." : "Bağlantı koptu. Videolar sayfasını yenile; dosya depoya ulaştıysa orada görünür."));
       }
     },
     [degis, yol],
@@ -72,7 +76,13 @@ export function YuklemeSaglayici({ children }: { children: React.ReactNode }) {
       for (const dosya of dosyalar) {
         const no = ++sayac.current;
         const tur = dosyaTuru(dosya);
-        const mesaj = !tur ? "Yalnızca MP4 ve MOV videoları yüklenebilir." : dosya.size > EN_BUYUK_MB * MB ? `Video en fazla ${EN_BUYUK_MB} MB olabilir.` : dosya.size === 0 ? "Dosya boş." : undefined;
+        const mesaj = !tur
+          ? "Yalnızca MP4 ve MOV videoları yüklenebilir."
+          : dosya.size > EN_BUYUK_VIDEO
+            ? `Video en fazla ${boyutMetni(EN_BUYUK_VIDEO)} olabilir.`
+            : dosya.size === 0
+              ? "Dosya boş."
+              : undefined;
         setIsler((l) => [...l, { no, ad: dosya.name.replace(/\.[^.]+$/, ""), asama: mesaj ? "hata" : "sirada", yuzde: 0, mesaj }]);
         // Sırayla yüklenir; aynı anda birden çok büyük dosya bağlantıyı tıkar.
         if (!mesaj) kuyruk.current = kuyruk.current.then(() => yukle(no, dosya, tur!, markaId));

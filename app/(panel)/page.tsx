@@ -70,7 +70,7 @@ export default async function MasaSayfasi() {
             {m.beklenenler.length === 0 ? (
               <div className="kart flex items-center gap-3 p-5 text-ikincil">
                 <Check aria-hidden className="size-6 shrink-0 text-yesil" strokeWidth={3} />
-                Şu an yapman gereken bir şey yok.
+                {m.onayBekleyen.length > 0 ? "Onay dışında bekleyen bir işin yok." : "Şu an yapman gereken bir şey yok."}
               </div>
             ) : (
               <ul className="kart satirlar overflow-hidden">

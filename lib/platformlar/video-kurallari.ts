@@ -1,3 +1,4 @@
+import { boyutMetni, MB } from "../boyut";
 import type { Hesap, Video } from "../db/sema";
 import type { Sorun } from "../metin";
 import type { Platform } from "./tipler";
@@ -6,8 +7,6 @@ import type { Platform } from "./tipler";
 
 type VideoOzeti = Pick<Video, "sureSn" | "genislik" | "yukseklik" | "boyut">;
 type HesapOzeti = Pick<Hesap, "baglantiTuru" | "bilgi">;
-
-const MB = 1024 * 1024;
 
 export function dikeyMi(v: Pick<Video, "genislik" | "yukseklik">): boolean {
   return Boolean(v.genislik && v.yukseklik && v.yukseklik >= v.genislik);
@@ -48,7 +47,7 @@ export function videoSorunlari(platform: Platform, v: VideoOzeti, hesap?: HesapO
   if (platform === "instagram") {
     if (sure && sure < 3) hata("Instagram Reels için video en az 3 saniye olmalı.");
     if (sure && sure > 900) hata("Instagram Reels en fazla 15 dakika olabilir.");
-    if (v.boyut && v.boyut > 300 * MB) hata(`Instagram en fazla 300 MB kabul ediyor, bu dosya ${Math.round(v.boyut / MB)} MB.`);
+    if (v.boyut && v.boyut > 300 * MB) hata(`Instagram en fazla 300 MB kabul ediyor, bu dosya ${boyutMetni(v.boyut)}.`);
     if (v.genislik && v.genislik > 1920) hata("Instagram için video genişliği en fazla 1920 piksel olabilir. 4K yerine 1080p olarak dışa aktar.");
     if (v.genislik && !dikeyMi(v)) uyari("Video yatay; Reels'te üstte ve altta boşluk kalır.");
   }

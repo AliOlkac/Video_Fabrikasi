@@ -9,11 +9,13 @@ import { markalariGetir } from "./markalar";
 import { metinSorunlari, metniDuzenle } from "./metin";
 import { olayYaz, type Kim } from "./olay";
 import { genelDurum, type GenelDurum } from "./paylasim-durumu";
+import { yayinIzniEksik } from "./platformlar/meta";
 import { TIKTOK_GIZLILIKLERI, YOUTUBE_GIZLILIKLERI, YOUTUBE_KATEGORILERI } from "./platformlar/secenekler";
 import { PLATFORM_ADI, PLATFORMLAR, type HedefAyarlari } from "./platformlar/tipler";
 import { videoSorunlari } from "./platformlar/video-kurallari";
+import { kapakAdresten } from "./videolar";
 import { yayiniBaslat } from "./yayin/baslat";
-import { okunakliZaman } from "./zaman";
+import { cumledeZaman } from "./zaman";
 
 /**
  * Bir video + gideceği hesaplar + her hesabın metni = paylaşım.
@@ -193,6 +195,10 @@ export function denetle(video: Video, hedefler: DenetlenecekHedef[]): Denetim {
     const bas = `${PLATFORM_ADI[h.hesap.platform]} (${h.hesap.ad}): `;
     if (h.hesap.durum === "kapali") d.hatalar.push(`${bas}Bu hesap panelden kaldırılmış.`);
     if (h.hesap.durum === "yeniden_bagla") d.hatalar.push(`${bas}Hesabın izni düşmüş. Panelde Hesaplar sayfasından yeniden bağla.`);
+    else if (h.hesap.baglantiTuru === "api") {
+      const eksik = yayinIzniEksik(h.hesap.platform, h.hesap.kapsamlar);
+      if (eksik.length) d.hatalar.push(`${bas}Meta jetonunda yayın izni yok (${eksik.join(", ")}). Panelde Kurulum sayfasından bu izinle yeni jeton üretilmeli.`);
+    }
     for (const m of ayarSorunlari(h.hesap, h.ayarlar)) d.hatalar.push(bas + m);
     for (const s of [...metinSorunlari(h.hesap.platform, h), ...videoSorunlari(h.hesap.platform, video, h.hesap)]) {
       (s.tur === "hata" ? d.hatalar : d.uyarilar).push(bas + s.mesaj);
@@ -218,12 +224,16 @@ function zamaniDenetle(zaman: Date | null): void {
   if (zaman.getTime() > Date.now() + 366 * 86_400_000) throw new IsKurali("Yayın saati en fazla bir yıl sonrası olabilir.");
 }
 
-/** Aynı videonun aynı hesaba ikinci kez gitmesini ve saat çakışmasını yakalar. */
-async function cakismalar(y: { videoId: string; hesaplar: HesapGorunum[]; zaman: Date | null; haricId?: string; tekrarIzni?: boolean }, dilim: string): Promise<Denetim> {
-  const db = await veritabani();
+/**
+ * Aynı videonun aynı hesaba ikinci kez gitmesini ve saat çakışmasını yakalar.
+ * Video satırını işlem bitene kadar kilitler: aynı anda gelen iki istek birbirini
+ * görmeden aynı paylaşımı iki kez açamaz.
+ */
+async function cakismalar(tx: Islem, y: { videoId: string; hesaplar: HesapGorunum[]; zaman: Date | null; haricId?: string; tekrarIzni?: boolean }, dilim: string): Promise<Denetim> {
+  await tx.select({ id: sema.videolar.id }).from(sema.videolar).where(eq(sema.videolar.id, y.videoId)).for("no key update");
   const p = sema.paylasimlar;
   const h = sema.hedefler;
-  const digerleri = await db
+  const digerleri = await tx
     .select({ id: p.id, ad: p.ad, durum: p.durum, zaman: p.zaman, videoId: p.videoId, hesapId: h.hesapId, hedef: h.durum, bitti: h.bitti })
     .from(h)
     .innerJoin(p, eq(p.id, h.paylasimId))
@@ -244,10 +254,10 @@ async function cakismalar(y: { videoId: string; hesaplar: HesapGorunum[]; zaman:
     const hesap = y.hesaplar.find((x) => x.id === o.hesapId)!;
     const bas = `${PLATFORM_ADI[hesap.platform]} (${hesap.ad}): `;
     if (o.videoId === y.videoId) {
-      const nerede = o.hedef === "yayinda" ? `bu video zaten yayınlandı${o.bitti ? ` (${okunakliZaman(o.bitti, dilim)})` : ""}` : "bu video için bekleyen bir paylaşım zaten var";
+      const nerede = o.hedef === "yayinda" ? `bu video zaten yayınlandı${o.bitti ? ` (${cumledeZaman(o.bitti, dilim)})` : ""}` : "bu video için bekleyen bir paylaşım zaten var";
       (y.tekrarIzni ? d.uyarilar : d.hatalar).push(`${bas}${nerede}: "${o.ad}" (${o.id}).`);
     } else {
-      d.uyarilar.push(`${bas}aynı saatlerde başka bir paylaşım var: "${o.ad}", ${okunakliZaman(o.zaman!, dilim)}.`);
+      d.uyarilar.push(`${bas}aynı saatlerde başka bir paylaşım var: "${o.ad}", ${cumledeZaman(o.zaman!, dilim)}.`);
     }
   }
   return d;
@@ -319,16 +329,16 @@ export async function paylasimOlustur(y: YeniPaylasim, kim: Kim): Promise<Sonuc>
   });
   let d = denetle(video, hazir);
   if (y.taslak) d = taslakIcin(d, hazir.length);
-  if (hesaplar.length) {
-    const c = await cakismalar({ videoId: video.id, hesaplar, zaman, tekrarIzni: y.tekrarIzni }, dilim);
-    d.hatalar.push(...c.hatalar);
-    d.uyarilar.push(...c.uyarilar);
-  }
-  hataVarsaAt(d);
 
   const kuralsiz = !y.taslak && !onayGerekliMi(hesaplar, markalar);
   const id = yeniKimlik("pay");
   await db.transaction(async (tx) => {
+    if (hesaplar.length) {
+      const c = await cakismalar(tx, { videoId: video.id, hesaplar, zaman, tekrarIzni: y.tekrarIzni }, dilim);
+      d.hatalar.push(...c.hatalar);
+      d.uyarilar.push(...c.uyarilar);
+    }
+    hataVarsaAt(d);
     await tx.insert(sema.paylasimlar).values({
       id,
       videoId: video.id,
@@ -430,7 +440,7 @@ export async function paylasimGuncelle(id: string, surum: number, y: PaylasimDeg
     const zaman = y.zaman !== undefined ? y.zaman : p.zaman;
     const yeniHesaplar = degisen.filter((x) => !x.eski || x.eski.durum === "iptal").map((x) => x.hesap);
     if (yeniHesaplar.length || y.zaman !== undefined || y.videoId) {
-      const c = await cakismalar({ videoId, hesaplar: kalan.map((x) => x.hesap), zaman, haricId: id, tekrarIzni: y.tekrarIzni }, dilim);
+      const c = await cakismalar(tx, { videoId, hesaplar: kalan.map((x) => x.hesap), zaman, haricId: id, tekrarIzni: y.tekrarIzni }, dilim);
       d.hatalar.push(...c.hatalar);
       d.uyarilar.push(...c.uyarilar);
     }
@@ -511,6 +521,54 @@ export async function paylasimGuncelle(id: string, surum: number, y: PaylasimDeg
   });
   if (paylasim.durum === "onaylandi" && paylasim.hedefler.some((h) => h.durum === "bekliyor")) await yayiniBaslat(paylasim);
   return { paylasim, uyarilar };
+}
+
+/**
+ * Claude videonun kapağını değiştirir. Kapak da onaylanan şeyin parçasıdır: onaylı
+ * paylaşım onaya geri döner, onay bekleyenin sürümü artar; yönetici eski kapağa
+ * bakıp yenisini onaylamış olmaz. Yayın sürerken kapak değişmez.
+ */
+export async function kapakDegistir(videoId: string, adres: string, kim: Kim): Promise<{ video: Video; onayaDonen: string[] }> {
+  const [markalar, hesaplar] = await Promise.all([markalariGetir(), hesaplariGetir({ kapaliDahil: true })]);
+  const donen: { id: string; ad: string }[] = [];
+  const video = await kapakAdresten(videoId, adres, async (yaz) => {
+    const db = await veritabani();
+    await db.transaction(async (tx) => {
+      const acik = await tx
+        .select({ id: sema.paylasimlar.id })
+        .from(sema.paylasimlar)
+        .where(and(eq(sema.paylasimlar.videoId, videoId), ne(sema.paylasimlar.durum, "iptal")))
+        .orderBy(asc(sema.paylasimlar.id));
+      for (const { id } of acik) {
+        const { p, hedefler } = await kilitle(tx, id);
+        if (p.durum === "iptal") continue;
+        if (hedefler.some((h) => h.durum === "yayinlaniyor")) throw new IsKurali(`Bu video şu anda yayınlanıyor ("${p.ad}"); kapağı yayın bitince değiştir.`);
+        if (p.durum === "onaylandi") {
+          const cikacak = hedefler.filter((h) => DEGISEBILIR.includes(h.durum));
+          if (
+            !cikacak.length ||
+            !onayGerekliMi(
+              cikacak.map((h) => hesaplar.find((x) => x.id === h.hesapId)!),
+              markalar,
+            )
+          )
+            continue;
+          await tx
+            .update(sema.hedefler)
+            .set({ ...TEMIZ_HEDEF, basladi: null, guncellendi: new Date() })
+            .where(and(eq(sema.hedefler.paylasimId, id), eq(sema.hedefler.durum, "bekliyor")));
+          donen.push({ id, ad: p.ad });
+        }
+        await tx
+          .update(sema.paylasimlar)
+          .set({ ...(p.durum === "onaylandi" ? { durum: "onay_bekliyor" as const, onaylandi: null, onaylayan: null } : {}), surum: p.surum + 1, guncellendi: new Date() })
+          .where(eq(sema.paylasimlar.id, id));
+      }
+      await yaz(tx);
+    });
+  });
+  for (const p of donen) await olayYaz({ ...kim, tur: "paylasim_degisti", metin: `Kapak değişti, yeniden onayına sunuldu: ${p.ad}`, paylasimId: p.id });
+  return { video, onayaDonen: donen.map((p) => p.ad) };
 }
 
 /** Yalnızca yönetici. Ekranda gördüğü sürüm değişmişse onay geçmez. */

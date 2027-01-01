@@ -13,6 +13,8 @@ export type GorunenAday = {
   resimUrl: string | null;
   /** Panelde zaten var */
   ekli: boolean;
+  /** Jetonda bu hesaba yayın izni yok; eklenemez */
+  izinEksik: boolean;
   marka: string;
   /** Yeni marka açılacaksa önerilen ad */
   yeniMarkaAdi: string;
@@ -58,7 +60,7 @@ export function AdaySatiri({ aday: a, markalar, secilebilir, secili }: { aday: G
             <AdayKimligi aday={a} />
           </div>
         )}
-        {a.ekli && <Hap ton="yesil">Zaten ekli</Hap>}
+        {a.izinEksik ? <Hap ton="kirmizi">İzni eksik</Hap> : a.ekli && <Hap ton="yesil">Zaten ekli</Hap>}
         {isaretli && (
           <div className="w-full sm:w-[260px]">
             <MarkaSecimi id={`marka-${a.anahtar}`} markalar={markalar} varsayilan={a.marka} oneri={a.yeniMarkaAdi} ek={a.anahtar} etiket={`${a.ad} hesabının markası`} />

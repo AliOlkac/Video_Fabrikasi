@@ -85,9 +85,13 @@ export const videolar = pgTable(
     yukseklik: integer("yukseklik"),
     kapakUrl: text("kapak_url"),
     kapakYolu: text("kapak_yolu"),
+    kapakBoyut: integer("kapak_boyut"),
+    /** Kapağı biri özellikle seçti; videodan kendiliğinden alınan kare değil. YouTube'a yalnızca bu gönderilir. */
+    kapakSecildi: boolean("kapak_secildi").notNull().default(false),
     /** Videonun başından sonuna altı kare, tek resimde. Claude videoda ne olduğunu buradan görür. */
     karelerUrl: text("kareler_url"),
     karelerYolu: text("kareler_yolu"),
+    karelerBoyut: integer("kareler_boyut"),
     markaId: text("marka_id").references(() => markalar.id, { onDelete: "set null" }),
     durum: text("durum").$type<VideoDurumu>().notNull(),
     hata: text("hata"),

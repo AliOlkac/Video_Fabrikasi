@@ -6,7 +6,7 @@ import { gosterilecekHata, IsKurali, SurumDegisti } from "@/lib/hata";
 import { markaTahmini } from "@/lib/marka-tahmini";
 import type { UygulamaPlatformu } from "@/lib/platformlar/tipler";
 import type { UygulamaDurumu } from "@/lib/uygulamalar";
-import { gecenSure, gunBasi, okunakliZamanda, saatte, sureMetni } from "@/lib/zaman";
+import { cumledeZaman, gecenSure, gunBasi, okunakliZamanda, saatte, sureMetni } from "@/lib/zaman";
 
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 const { guvenliYol, kaliciAdres } = await import("@/lib/adres");
@@ -41,6 +41,8 @@ describe("saatin cümle içinde yazılışı", () => {
     expect(okunakliZamanda(ist("19:30"), IST, simdi)).toBe("bugün 19:30'da");
     expect(okunakliZamanda(ist("09:00", "2026-01-25"), IST, simdi)).toBe("yarın 09:00'da");
     expect(okunakliZamanda(ist("09:00", "2026-02-07"), IST, simdi)).toBe("7 Şubat Cumartesi 09:00'da");
+    expect(cumledeZaman(ist("09:00", "2026-01-25"), IST, simdi)).toBe("yarın 09:00");
+    expect(cumledeZaman(ist("09:00", "2026-02-07"), IST, simdi)).toBe("7 Şubat Cumartesi 09:00");
   });
 
   it("gün başı ve süreler", () => {

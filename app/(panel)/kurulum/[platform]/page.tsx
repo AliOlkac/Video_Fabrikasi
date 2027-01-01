@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { dugmeSinifi, DugmeBag } from "@/bilesenler/dugme";
 import { SayfaBasligi, Uyari } from "@/bilesenler/parcalar";
@@ -17,6 +18,13 @@ const ALT = {
   youtube: "Bir kez yapılır. Google'da bir uygulama kaydı açıp anahtarını buraya yapıştıracaksın. Sonra her kanalı iki dokunuşla eklersin.",
   meta: "Bir kez yapılır, bütün Instagram hesaplarını ve Facebook sayfalarını kapsar. Bilgisayardan yapman daha kolay.",
   tiktok: "Videoların TikTok gelen kutuna taslak olarak düşmesi için.",
+};
+
+/** GIZLI_ANAHTAR değişince gizli anahtarın yeniden yapıştırılması gerekir; her platformda bulunduğu yer başka. */
+const YENIDEN = {
+  youtube: "Google eski anahtarı bir daha göstermez. 6. adımdaki Clients sayfasında uygulamanı aç, Add secret ile yeni bir gizli anahtar üret ve onu yapıştır. Sonra kanallarını yeniden bağla.",
+  meta: "5. adımdaki sayfada App secret'ı yeniden görüp yapıştır, sonra 8. adımda yeni bir jeton üret. Hesaplarını yeniden eklemen gerekmez.",
+  tiktok: "Client secret TikTok'taki uygulama sayfanda duruyor; 6. adıma yeniden yapıştır. Sonra hesaplarını yeniden bağla.",
 };
 
 export default async function PlatformKurulumu({ params }: { params: Promise<{ platform: string }> }) {
@@ -38,7 +46,22 @@ export default async function PlatformKurulumu({ params }: { params: Promise<{ p
           </Uyari>
         </div>
       )}
-      {hazir && (
+      {durum.okunamiyor && (
+        <div className="mb-4">
+          <Uyari ton="uyari" baslik="Kayıtlı bilgiler açılamıyor">
+            <p>
+              GIZLI_ANAHTAR değişmiş. Eski değeri Vercel&apos;e geri yazarsan her şey kendiliğinden düzelir; bunu{" "}
+              <Link href="/kurulum" className="bag">
+                Kurulum sayfası
+              </Link>{" "}
+              anlatıyor.
+            </p>
+            <p className="mt-2">Eski değer yoksa: {YENIDEN[platform]}</p>
+          </Uyari>
+        </div>
+      )}
+      <p className="mb-5 max-w-[72ch] text-ikincil">Düğme adları İngilizce yazıldı. Sayfa sana Türkçe açılırsa aynı anlama geleni seç ya da kurulum bitene kadar o sitenin dilini İngilizce yap.</p>
+      {hazir && !durum.okunamiyor && (
         <section className="mb-4 flex flex-wrap items-center justify-between gap-4 rounded-kart bg-yesil-zemin p-5 sm:px-7">
           <div>
             <h2 className="text-orta">Kurulum tamam</h2>

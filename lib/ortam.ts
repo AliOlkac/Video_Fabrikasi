@@ -39,25 +39,32 @@ export function sistemDegiskenleriAcik(): boolean {
 export const EN_KISA_ANAHTAR = 32;
 export const EN_KISA_SIFRE = 10;
 
-export type OrtamEksigi = { ad: string; neden: string };
+export type OrtamKalemi = "veritabani" | "depo" | "sifre" | "anahtar";
 
-/** Panelin açılabilmesi için eksik olan ayarlar. Boş liste = her şey tamam. */
-export function ortamEksikleri(): OrtamEksigi[] {
-  const eksik: OrtamEksigi[] = [];
+/**
+ * Panelin Vercel'de istediği dört şey; değer sorunun kendisidir, null = tamam.
+ * Video deposu olmadan da panel açılır, ama Vercel yeni ayarları ancak yeniden
+ * yayınlanınca okuduğu için ilk açılışta hepsi bir kerede istenir.
+ */
+export function ortamDurumu(): Record<OrtamKalemi, string | null> {
   const sifre = panelSifresi();
   const anahtar = gizliAnahtar();
-  if (!sifre) {
-    eksik.push({ ad: "PANEL_SIFRESI", neden: "Panele girerken yazacağın şifre." });
-  } else if (sifre.length < EN_KISA_SIFRE) {
-    eksik.push({ ad: "PANEL_SIFRESI", neden: `Şifre en az ${EN_KISA_SIFRE} karakter olmalı.` });
-  }
-  if (!anahtar) {
-    eksik.push({ ad: "GIZLI_ANAHTAR", neden: "Hesap izinlerini şifreleyen uzun ve rastgele metin." });
-  } else if (anahtar.length < EN_KISA_ANAHTAR) {
-    eksik.push({ ad: "GIZLI_ANAHTAR", neden: `En az ${EN_KISA_ANAHTAR} karakter olmalı.` });
-  }
-  if (!veritabaniAdresi()) {
-    eksik.push({ ad: "DATABASE_URL", neden: "Neon veritabanı projeye bağlanınca kendiliğinden gelir." });
-  }
-  return eksik;
+  return {
+    veritabani: veritabaniAdresi() ? null : "Neon veritabanı projeye bağlanınca kendiliğinden gelir.",
+    depo: depoBagli() ? null : "Blob deposu projeye bağlanınca kendiliğinden gelir.",
+    sifre:
+      sifre && sifre.length >= EN_KISA_SIFRE ? null : sifre ? `Yazdığın şifre çok kısa. En az ${EN_KISA_SIFRE} karakter olmalı.` : `Panele girerken yazacağın şifre. En az ${EN_KISA_SIFRE} karakter.`,
+    anahtar:
+      anahtar && anahtar.length >= EN_KISA_ANAHTAR
+        ? null
+        : anahtar
+          ? `Yazdığın anahtar çok kısa. En az ${EN_KISA_ANAHTAR} karakter olmalı.`
+          : "Hesaplarının izinlerini şifreler. Bir yere kaydet ve sonra değiştirme.",
+  };
+}
+
+/** Panelin açılması için gerekenler tamam mı? */
+export function ortamHazir(): boolean {
+  const d = ortamDurumu();
+  return !d.veritabani && !d.sifre && !d.anahtar;
 }

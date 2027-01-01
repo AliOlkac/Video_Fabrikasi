@@ -278,6 +278,45 @@ describe("baştan sona bir gün", () => {
     expect(bak.parcalar.some((c) => c.type === "image")).toBe(true);
   });
 
+  it("kapak da onaylanan şeyin parçasıdır: Claude onaydan sonra gizlice değiştiremez", async () => {
+    const v = await videoKoy(dunya);
+    sunulan = () => ({ govde: JPG, tur: "image/jpeg" });
+    const kapakKoy = { video: v.id, adres: "https://ornek.com/k.jpg" };
+    const paylasim = no(await basarili("paylasim_hazirla", { video: v.id, zaman: `${GUN}T10:00`, hedefler: [{ hesap: hesap.instagram.id, aciklama: "a" }] }), "pay");
+
+    // Onay beklerken: yönetici eski kapağa bakıp yenisini onaylamış olmaz.
+    expect(await basarili("kapak_ekle", kapakKoy)).not.toMatch(/onay/);
+    await expect(P.paylasimOnayla(paylasim, 1)).rejects.toThrow(/değişti/);
+    await P.paylasimOnayla(paylasim, 2);
+
+    // Onaydan sonra: onay düşer, eski zamanlayıcının sürümü geçersiz kalır.
+    expect(await basarili("kapak_ekle", kapakKoy)).toMatch(/yeniden yöneticinin onayına döndü/);
+    expect((await P.paylasimGetir(paylasim))!).toMatchObject({ durum: "onay_bekliyor", onaylandi: null, onaylayan: null, surum: 4 });
+
+    // Yayın sürerken: kapak değişmez, yüklenen resim de depoda kalmaz.
+    await P.paylasimOnayla(paylasim, 4);
+    const db = await veritabani();
+    await db.update(sema.hedefler).set({ durum: "yayinlaniyor" }).where(eq(sema.hedefler.paylasimId, paylasim));
+    const once = [...dunya.depo.keys()].sort();
+    expect(await hatali("kapak_ekle", kapakKoy)).toMatch(/şu anda yayınlanıyor/);
+    expect([...dunya.depo.keys()].sort()).toEqual(once);
+    expect((await P.paylasimGetir(paylasim))!).toMatchObject({ durum: "onaylandi", surum: 5 });
+
+    // Yayın bitince kapak değişebilir; yayınlanmış paylaşım onaya geri dönmez.
+    await db.update(sema.hedefler).set({ durum: "yayinda" }).where(eq(sema.hedefler.paylasimId, paylasim));
+    expect(await basarili("kapak_ekle", kapakKoy)).not.toMatch(/onay/);
+    expect((await P.paylasimGetir(paylasim))!).toMatchObject({ durum: "onaylandi", surum: 5 });
+  });
+
+  it("onay istenmeyen markada kapak değişince sıradaki yayın yerinde kalır", async () => {
+    await onayKuraliniDegistir(marka.id, false);
+    const v = await videoKoy(dunya);
+    sunulan = () => ({ govde: JPG, tur: "image/jpeg" });
+    const paylasim = no(await basarili("paylasim_hazirla", { video: v.id, zaman: `${GUN}T10:00`, hedefler: [{ hesap: hesap.instagram.id, aciklama: "a" }] }), "pay");
+    expect(await basarili("kapak_ekle", { video: v.id, adres: "https://ornek.com/k.jpg" })).not.toMatch(/onayına/);
+    expect((await P.paylasimGetir(paylasim))!).toMatchObject({ durum: "onaylandi", onaylayan: "marka_kurali", surum: 1 });
+  });
+
   it("uzun süren indirmeyi beklemeden döner, iş arkada biter", async () => {
     const { araclariKur } = await import("@/lib/mcp/araclar");
     sunulan = () => ({ govde: sahteMp4(), bekle: 400 });

@@ -95,7 +95,7 @@ function Rehber({ m }: { m: Marka }) {
         </div>
         <fieldset>
           <legend className="mb-2 font-bold">Rengi</legend>
-          <div className="flex flex-wrap gap-2">
+          <div className="grid grid-cols-[repeat(4,44px)] gap-x-1 gap-y-2 xl:grid-cols-[repeat(8,44px)]">
             {MARKA_RENKLERI.map((x) => (
               <label key={x.kod} className="relative grid size-11 cursor-pointer place-items-center">
                 <input type="radio" name="renk" value={x.kod} defaultChecked={m.renk === x.kod} className="peer sr-only" />

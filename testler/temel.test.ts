@@ -4,7 +4,7 @@ import { oturumGecerliMi, oturumUret, sifreDogruMu } from "@/lib/guvenlik/oturum
 import { coz, sifrele } from "@/lib/guvenlik/sifreleme";
 import { metinSorunlari, metniDuzenle, tamMetin } from "@/lib/metin";
 import { mp4Bilgisi } from "@/lib/mp4";
-import { ortamEksikleri } from "@/lib/ortam";
+import { ortamDurumu, ortamHazir } from "@/lib/ortam";
 import { metindenZamana, okunakliZaman, yerelGirdi } from "@/lib/zaman";
 import { sahteMp4 } from "./sahte/kurulum";
 
@@ -16,7 +16,7 @@ describe("şifreleme", () => {
     expect(s).not.toContain("gizli");
     expect(sifrele("gizli jeton", "hesap:youtube:1:erisim")).not.toBe(s);
     expect(coz(s, "hesap:youtube:1:erisim")).toBe("gizli jeton");
-    expect(() => coz(s, "hesap:youtube:2:erisim")).toThrow(/yeniden bağla/);
+    expect(() => coz(s, "hesap:youtube:2:erisim")).toThrow(/GIZLI_ANAHTAR değişmiş/);
     const [a, b, c, d] = s.split(".") as [string, string, string, string];
     expect(() => coz([a, b, `${c.slice(0, -2)}AA`, d].join("."), "hesap:youtube:1:erisim")).toThrow();
     expect(() => coz([a, b, c, d.slice(0, 6)].join("."), "hesap:youtube:1:erisim")).toThrow();
@@ -125,13 +125,25 @@ describe("mp4 okuma", () => {
 });
 
 describe("ortam", () => {
-  it("eksik ve zayıf ayarları adıyla söyler", () => {
+  it("eksik ve zayıf ayarları söyler; video deposu eksikken de panel açılır", () => {
     vi.stubEnv("DATABASE_URL", "postgres://x");
-    expect(ortamEksikleri()).toEqual([]);
+    expect(ortamDurumu()).toEqual({ veritabani: null, depo: null, sifre: null, anahtar: null });
+    vi.stubEnv("BLOB_READ_WRITE_TOKEN", "");
+    vi.stubEnv("BLOB_STORE_ID", "");
+    expect(ortamDurumu().depo).toMatch(/Blob/);
+    expect(ortamHazir()).toBe(true);
     vi.stubEnv("PANEL_SIFRESI", "kisa");
-    vi.stubEnv("GIZLI_ANAHTAR", "kisa");
+    vi.stubEnv("GIZLI_ANAHTAR", "");
+    expect(ortamDurumu()).toMatchObject({ sifre: expect.stringMatching(/çok kısa/), anahtar: expect.stringMatching(/sonra değiştirme/) });
+    expect(ortamHazir()).toBe(false);
+  });
+
+  it("veritabanı yoksa panel açılmaz", () => {
     vi.stubEnv("DATABASE_URL", "");
     vi.stubEnv("POSTGRES_URL", "");
-    expect(ortamEksikleri().map((e) => e.ad)).toEqual(["PANEL_SIFRESI", "GIZLI_ANAHTAR", "DATABASE_URL"]);
+    expect(ortamDurumu().veritabani).toMatch(/Neon/);
+    expect(ortamHazir()).toBe(false);
+    vi.stubEnv("POSTGRES_URL", "postgres://x");
+    expect(ortamHazir()).toBe(true);
   });
 });

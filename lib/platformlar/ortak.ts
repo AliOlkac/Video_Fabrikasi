@@ -14,14 +14,17 @@ export class PlatformHatasi extends AcikHata {
   readonly yenidenBagla: boolean;
   /** Yeniden denemeden önce beklenmesi istenen süre. */
   readonly bekleSn: number | null;
+  /** Platformun kendi sözleri, genelde İngilizce. Ekranda yalnızca "Teknik bilgi" altında görünür. */
+  readonly teknik: string | null;
 
-  constructor(mesaj: string, s: { kod?: string; kalici?: boolean; yenidenBagla?: boolean; bekleSn?: number } = {}) {
+  constructor(mesaj: string, s: { kod?: string; kalici?: boolean; yenidenBagla?: boolean; bekleSn?: number; teknik?: string | null } = {}) {
     super(mesaj);
     this.name = "PlatformHatasi";
     this.kod = s.kod ?? "platform";
     this.yenidenBagla = s.yenidenBagla ?? false;
     this.kalici = s.kalici ?? this.yenidenBagla;
     this.bekleSn = s.bekleSn ?? null;
+    this.teknik = s.teknik?.trim().slice(0, 300) || null;
   }
 }
 
@@ -101,12 +104,13 @@ export async function istek(adres: string, s: IstekSecenegi = {}): Promise<Yanit
 }
 
 /**
- * Testlerde platform istekleri sahte sunucuya yönlenir. Canlıda bu değişken
- * tanımlı olmadığı için adres olduğu gibi kalır.
+ * Testlerde platform istekleri sahte sunucuya yönlenir. Hesap anahtarları bu isteklerin
+ * içinde olduğu için canlıda yok sayılır ve bilgisayarın dışındaki bir adrese hiç yönlenmez.
  */
 export function testAdresi(adres: string): string {
   const kok = process.env.VF_TEST_PLATFORM;
-  if (!kok) return adres;
+  if (!kok || process.env.VERCEL || process.env.VERCEL_DEPLOYMENT_ID) return adres;
+  if (!["localhost", "127.0.0.1"].includes(new URL(kok).hostname)) return adres;
   const u = new URL(adres);
   return `${kok}/${u.hostname}${u.pathname}${u.search}`;
 }

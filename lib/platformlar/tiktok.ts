@@ -66,11 +66,7 @@ function veriAl(y: Yanit, neYaparken: string): Record<string, unknown> {
   }
   const bilinen = HATALAR[kod];
   if (bilinen) throw new PlatformHatasi(bilinen.mesaj, { kod, kalici: !bilinen.gecici, bekleSn: bilinen.bekleSn });
-  const ayrinti = yazi(h.message)?.slice(0, 200);
-  throw new PlatformHatasi(`TikTok ${neYaparken} sorun çıkardı${ayrinti ? `: ${ayrinti}` : "."}`, {
-    kod,
-    kalici: y.durum < 500 && y.durum !== 429,
-  });
+  throw new PlatformHatasi(`TikTok ${neYaparken} sorun çıkardı.`, { kod, kalici: y.durum < 500 && y.durum !== 429, teknik: yazi(h.message) });
 }
 
 /** Yetki ekranı isteğe bağlı olarak SHA-256'nın onaltılık hâlini ister (alışılmış base64url değil). */
@@ -90,7 +86,7 @@ async function jetonAl(uygulama: Uygulama, form: Record<string, string>) {
     if (kod === "invalid_client") {
       throw new PlatformHatasi("TikTok uygulamasının anahtarı ya da gizli anahtarı yanlış. Kurulum ekranından düzelt.", { kod, kalici: true });
     }
-    throw new PlatformHatasi(`TikTok izin vermedi: ${yazi(v.error_description)?.slice(0, 200) ?? kod}`, { kod, kalici: y.durum < 500 });
+    throw new PlatformHatasi("TikTok izin vermedi. Biraz sonra yeniden dene.", { kod, kalici: y.durum < 500, teknik: yazi(v.error_description) ?? kod });
   }
   const simdi = Date.now();
   const yenilemeOmru = sayi(v.refresh_expires_in);

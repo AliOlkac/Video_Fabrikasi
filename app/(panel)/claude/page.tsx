@@ -13,7 +13,7 @@ import { mcpAdresi } from "@/lib/mcp/adres";
 import { claudeBaglantilari, type ClaudeBaglantisi } from "@/lib/mcp/jetonlar";
 import { sonOlaylar } from "@/lib/olay";
 import { yoneticiGerekli } from "@/lib/yonetici";
-import { okunakliZaman } from "@/lib/zaman";
+import { cumledeZaman, okunakliZaman } from "@/lib/zaman";
 import { AnahtarFormu } from "./anahtar-formu";
 import { baglantiyiKapat } from "./eylemler";
 
@@ -167,7 +167,7 @@ function Baglanti({ b, dilim, simdi }: { b: ClaudeBaglantisi; dilim: string; sim
         <p className="truncate font-bold">{b.istemciAdi}</p>
         <p className="text-kucuk text-ikincil">
           {anahtar ? "Anahtar, " : ""}
-          {b.sonKullanim ? `son kullanım ${okunakliZaman(b.sonKullanim, dilim, simdi)}` : `${okunakliZaman(b.olusturuldu, dilim, simdi)} eklendi, henüz kullanılmadı`}
+          {b.sonKullanim ? `Son kullanım: ${cumledeZaman(b.sonKullanim, dilim, simdi)}` : `${okunakliZaman(b.olusturuldu, dilim, simdi)} eklendi, henüz kullanılmadı`}
         </p>
       </div>
       <EylemPenceresi

@@ -54,11 +54,7 @@ export default async function PaylasimSayfasi({ params }: { params: Promise<{ id
         }
       />
 
-      {onayda ? (
-        <OnayKarti key={p.surum} paylasim={p} denetim={denetle(p.video, p.hedefler)} dilim={dilim} simdi={simdi} metinlerAcik baslikBag={false} />
-      ) : (
-        <KararKutusu paylasim={p} dilim={dilim} simdi={simdi} />
-      )}
+      {onayda ? <OnayKarti key={p.surum} paylasim={p} denetim={denetle(p.video, p.hedefler)} dilim={dilim} simdi={simdi} sayfada /> : <KararKutusu paylasim={p} dilim={dilim} simdi={simdi} />}
 
       {!onayda && (
         <div className="mt-8 grid items-start gap-7 lg:grid-cols-[230px_minmax(0,1fr)]">

@@ -5,7 +5,7 @@ import { baglamayiBaslat } from "@/lib/hesaplar";
 import { markaGetir } from "@/lib/markalar";
 import { BAGLANTI } from "@/lib/platformlar/kayit";
 import { platformMu } from "@/lib/platformlar/tipler";
-import { uygulamaOku } from "@/lib/uygulamalar";
+import { uygulamaDurumlari } from "@/lib/uygulamalar";
 import { yoneticiMi } from "@/lib/yonetici";
 
 /** Google ya da TikTok'un izin ekranına götürür. Dönüş adresi `/baglan/<platform>/donus`. */
@@ -16,8 +16,8 @@ export async function GET(istek: NextRequest, { params }: { params: Promise<{ pl
   if (!platformMu(platform)) return git("/hesaplar");
   // Instagram ve Facebook izin ekranıyla değil Meta jetonuyla eklenir.
   if (!BAGLANTI[platform]) return git("/hesaplar/sec");
-  if (!(await uygulamaOku(platform as "youtube" | "tiktok"))) return git(`/kurulum/${platform}`);
   try {
+    if (!(await uygulamaDurumlari())[platform as "youtube" | "tiktok"].kurulu) return git(`/kurulum/${platform}`);
     const marka = istek.nextUrl.searchParams.get("marka");
     const markaId = marka ? ((await markaGetir(marka))?.id ?? null) : null;
     return NextResponse.redirect(await baglamayiBaslat(platform, `${await panelAdresi()}/baglan/${platform}/donus`, markaId));

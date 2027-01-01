@@ -1,16 +1,15 @@
-import { and, asc, eq, inArray, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { ayarOku, ayarYaz } from "../ayarlar";
 import { sema, veritabani } from "../db/baglanti";
 import type { Hesap } from "../db/sema";
 import { eskiSayaclariTemizle, izinVarMi } from "../guvenlik/sayac";
 import { gosterilecekHata, hataMetni } from "../hata";
-import { hesapJetonu, metaJetonunuTazele, yenidenBaglaIsaretle } from "../hesaplar";
+import { acilamayanIzinleriIsaretle, hesapBaglantisi, jetonuEskit, metaJetonunuTazele, yenidenBaglaIsaretle } from "../hesaplar";
 import { olayYaz } from "../olay";
 import { YAYIN } from "../platformlar/kayit";
 import { PlatformHatasi } from "../platformlar/ortak";
-import { UYGULAMA_ADI, uygulamasi } from "../platformlar/tipler";
-import { uygulamaOku } from "../uygulamalar";
-import { bekleyenYuklemeleriTamamla, yayinlananlariTemizle } from "../videolar";
+import { PLATFORMLAR, uygulamasi, type UygulamaPlatformu } from "../platformlar/tipler";
+import { bekleyenYuklemeleriTamamla, depoyuKontrolEt, yayinlananlariTemizle } from "../videolar";
 import { KURMA_UFKU_MS, yayiniBaslat } from "./baslat";
 import { hedefiKontrolEt } from "./motor";
 
@@ -33,10 +32,12 @@ export async function supur(s: { gunluk?: boolean } = {}): Promise<boolean> {
   if (!(await izinVarMi(s.gunluk ? "supur:gunluk" : "supur", 1, s.gunluk ? 60 : 300))) return false;
   const son = Date.now() + TUR_SURESI_MS;
   const isler: [string, () => Promise<unknown>][] = [
+    ["açılamayan izinler", acilamayanIzinleriIsaretle],
     ["geciken paylaşımlar", gecikenleriOnayaDusur],
     ["zamanlayıcılar", zamanlayicilariKur],
     ["takılan yayınlar", takilanlariKurtar],
     ["yüklemeler", () => bekleyenYuklemeleriTamamla({ kim: "sistem" })],
+    ["video deposu", async () => (await izinVarMi("depo-kontrol", 1, GUN_MS / 2000)) && depoyuKontrolEt()],
     ["yayın kontrolü", () => yayinlariKontrolEt(son)],
     ["hesap kontrolü", () => hesaplariKontrolEt(son)],
     ["istatistikler", () => istatistikleriTazele(son)],
@@ -139,6 +140,9 @@ export async function istatistikleriTazele(son: number, s: { sinir?: number; esk
   await dorderDorder(sirada, son, (x) => hedefiKontrolEt(x.id));
 }
 
+/** İzni düşmüş görünen hesap da yoklanır: platform arada izni yeniden kabul etmiş olabilir. */
+const IZINLI = and(eq(sema.hesaplar.baglantiTuru, "api"), inArray(sema.hesaplar.durum, ["bagli", "yeniden_bagla"]), isNotNull(sema.hesaplar.erisim));
+
 /** Hesapların izni hâlâ geçerli mi? Adı ve resmi de tazelenir. */
 async function hesaplariKontrolEt(son: number): Promise<void> {
   if (await izinVarMi("meta-jeton", 1, GUN_MS / 2000)) await metaJetonunuTazele();
@@ -146,7 +150,7 @@ async function hesaplariKontrolEt(son: number): Promise<void> {
   const sirada = await db
     .select()
     .from(sema.hesaplar)
-    .where(and(eq(sema.hesaplar.baglantiTuru, "api"), eq(sema.hesaplar.durum, "bagli"), or(isNull(sema.hesaplar.sonKontrol), lt(sema.hesaplar.sonKontrol, new Date(Date.now() - 20 * 3_600_000)))))
+    .where(and(IZINLI, or(isNull(sema.hesaplar.sonKontrol), lt(sema.hesaplar.sonKontrol, new Date(Date.now() - 20 * 3_600_000)))))
     .orderBy(sql`${sema.hesaplar.sonKontrol} asc nulls first`)
     .limit(12);
   await dorderDorder(sirada, son, hesabiKontrolEt);
@@ -156,11 +160,12 @@ async function hesaplariKontrolEt(son: number): Promise<void> {
 export async function hesabiKontrolEt(hesap: Hesap): Promise<{ tamam: true } | { tamam: false; neden: string }> {
   const db = await veritabani();
   try {
-    const uygulama = await uygulamaOku(uygulamasi(hesap.platform));
-    if (!uygulama) return { tamam: false, neden: `${UYGULAMA_ADI[uygulamasi(hesap.platform)]} kurulumu silinmiş. Kurulum sayfasından yeniden tamamla.` };
-    const jeton = await hesapJetonu(hesap, uygulama);
+    const { uygulama, jeton } = await hesapBaglantisi(hesap);
     const b = await YAYIN[hesap.platform].hesapBilgisi({ jeton, hesap, uygulama });
-    await db.update(sema.hesaplar).set({ ad: b.ad, kullaniciAdi: b.kullaniciAdi, resimUrl: b.resimUrl, sonKontrol: new Date(), guncellendi: new Date() }).where(eq(sema.hesaplar.id, hesap.id));
+    await db
+      .update(sema.hesaplar)
+      .set({ ad: b.ad, kullaniciAdi: b.kullaniciAdi, resimUrl: b.resimUrl, durum: "bagli", durumNotu: null, sonKontrol: new Date(), guncellendi: new Date() })
+      .where(and(eq(sema.hesaplar.id, hesap.id), ne(sema.hesaplar.durum, "kapali")));
     return { tamam: true };
   } catch (hata) {
     if (hata instanceof PlatformHatasi && hata.yenidenBagla) await yenidenBaglaIsaretle(hesap, hata.message);
@@ -169,6 +174,26 @@ export async function hesabiKontrolEt(hesap: Hesap): Promise<{ tamam: true } | {
     await db.update(sema.hesaplar).set({ sonKontrol: new Date() }).where(eq(sema.hesaplar.id, hesap.id));
     return { tamam: false, neden: gosterilecekHata(hata).mesaj };
   }
+}
+
+/**
+ * Kurulumda başka bir uygulamaya geçildi: eskisinden alınmış izinler genelde geçmez. Hangi
+ * hesaplar düştüyse yayın saatinde değil şimdi belli olsun. Düşen hesap sayısını döner.
+ */
+export async function izinleriSina(platform: UygulamaPlatformu): Promise<number> {
+  const db = await veritabani();
+  const benim = PLATFORMLAR.filter((x) => uygulamasi(x) === platform);
+  const hesaplar = await db
+    .select()
+    .from(sema.hesaplar)
+    .where(and(IZINLI, inArray(sema.hesaplar.platform, benim)));
+  let dusen = 0;
+  for (const hesap of hesaplar) {
+    // Eldeki kısa süreli anahtar bir saat daha geçer; asıl sınanacak olan yenilenip yenilenemediği.
+    await jetonuEskit(hesap.id);
+    if (!(await hesabiKontrolEt({ ...hesap, erisimBitis: new Date(0) })).tamam) dusen++;
+  }
+  return dusen;
 }
 
 async function temizle(): Promise<void> {

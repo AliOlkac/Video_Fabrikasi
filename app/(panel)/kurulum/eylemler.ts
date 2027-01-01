@@ -5,6 +5,7 @@ import { IsKurali } from "@/lib/hata";
 import { metaJetonuKaydet } from "@/lib/hesaplar";
 import { uygulamaPlatformuMu, type UygulamaPlatformu } from "@/lib/platformlar/tipler";
 import { uygulamaDurumlari, uygulamaKaydet } from "@/lib/uygulamalar";
+import { izinleriSina } from "@/lib/yayin/supur";
 
 /** Yanlış alandan kopyalanan değer, platforma gitmeden burada yakalanır. */
 const BICIM: Record<UygulamaPlatformu, { kimlik: RegExp; kimlikHatasi: string; sir: RegExp; sirHatasi: string }> = {
@@ -41,8 +42,9 @@ export async function uygulamayiKaydet(form: FormData): Promise<EylemSonucu> {
     const eski = (await uygulamaDurumlari())[platform];
     if (!sir && eski.istemciKimligi !== kimlik) throw new IsKurali("Uygulama değiştiği için gizli anahtarı da yapıştır.");
     const secenekler = platform === "tiktok" ? { pkce: form.has("pkce"), istatistik: form.has("istatistik"), dogrudan: form.has("dogrudan") } : {};
-    await uygulamaKaydet(platform, { istemciKimligi: kimlik, istemciSirri: sir || undefined, secenekler });
-    return "Bilgiler kaydedildi.";
+    const { uygulamaDegisti } = await uygulamaKaydet(platform, { istemciKimligi: kimlik, istemciSirri: sir || undefined, secenekler });
+    const dusen = uygulamaDegisti ? await izinleriSina(platform) : 0;
+    return dusen ? `Bilgiler kaydedildi. Başka bir uygulamaya geçtiğin için ${dusen} hesabı yeniden bağlaman gerekiyor.` : "Bilgiler kaydedildi.";
   });
 }
 

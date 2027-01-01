@@ -216,4 +216,13 @@ create table sayaclar (
 );
 `,
   },
+  {
+    no: 2,
+    ad: "kapak bilgileri",
+    sql: `
+alter table videolar add column kapak_boyut integer;
+alter table videolar add column kareler_boyut integer;
+alter table videolar add column kapak_secildi boolean not null default false;
+`,
+  },
 ];

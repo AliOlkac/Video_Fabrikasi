@@ -10,6 +10,7 @@ import { hesaplariGetir, metaHesaplariniBul, secimiOku, type MetaListesi } from 
 import { markaTahmini } from "@/lib/marka-tahmini";
 import { markalariGetir } from "@/lib/markalar";
 import type { Aday } from "@/lib/platformlar/ortak";
+import { yayinIzniEksik } from "@/lib/platformlar/meta";
 import { adayAnahtari, PLATFORM_ADI, PLATFORMLAR } from "@/lib/platformlar/tipler";
 import { yoneticiGerekli } from "@/lib/yonetici";
 import { secilenleriEkle } from "../eylemler";
@@ -38,6 +39,7 @@ export default async function HesapSecSayfasi({ searchParams }: { searchParams: 
       kullaniciAdi: a.kullaniciAdi,
       resimUrl: a.resimUrl,
       ekli: Boolean(ekli),
+      izinEksik: yayinIzniEksik(a.platform, a.kapsamlar).length > 0,
       marka,
       yeniMarkaAdi: es && a.platform === "instagram" ? es.ad : a.ad,
     };
@@ -93,7 +95,12 @@ export default async function HesapSecSayfasi({ searchParams }: { searchParams: 
         <div className="mb-5">
           <Uyari ton="uyari" baslik="Jetonda eksik izin var">
             <p>
-              Şunlar olmadan yayın yapılamaz: <b>{liste.bilgi.eksik.join(", ")}</b>. Kurulumdaki izin adımını tamamlayıp yeni bir jeton üret.
+              Jetonda şu izinler yok: <b className="break-words">{liste.bilgi.eksik.join(", ")}</b>.{" "}
+              {adaylar.some((a) => a.izinEksik) ? "Bu yüzden aşağıda işaretlenemeyen hesaplara yayın yapılamaz." : "Bu yüzden bazı hesapların burada görünmeyebilir."} Hepsini işaretleyip{" "}
+              <Link href="/kurulum/meta#jeton" className="bag">
+                yeni bir jeton üret
+              </Link>
+              .
             </p>
           </Uyari>
         </div>
@@ -134,8 +141,8 @@ function bagliHesap(a: Aday, hepsi: Aday[]): Aday | undefined {
 }
 
 function Liste({ adaylar, markalar, secim, one }: { adaylar: GorunenAday[]; markalar: { id: string; ad: string }[]; secim?: string; one?: unknown }) {
-  // Meta'da ekli hesapların izni kendiliğinden tazelendi; izin ekranından gelenlerde seçilenin izni yenilenir.
-  const secilebilir = (a: GorunenAday) => !a.ekli || Boolean(secim);
+  // Ekli hesapların izni bu sayfa açılmadan yenilendi; yayın izni olmayan hesap eklense de işe yaramaz.
+  const secilebilir = (a: GorunenAday) => !a.ekli && !a.izinEksik;
   // Tek platform için gelindiyse yalnızca onun hesapları işaretli başlar.
   const baslangic = (a: GorunenAday) => secilebilir(a) && (one === undefined || a.platform === one);
   return (
@@ -157,11 +164,7 @@ function Liste({ adaylar, markalar, secim, one }: { adaylar: GorunenAday[]; mark
 function TekHesap({ aday: a, markalar, secim }: { aday: GorunenAday; markalar: { id: string; ad: string }[]; secim: string }) {
   return (
     <>
-      <SayfaBasligi
-        geri={GERI}
-        baslik={a.ekli ? "İzin yenilendi" : "Doğru hesap bu mu?"}
-        alt={a.ekli ? "Bu hesap zaten panelde. Kaydedince yeni izinle çalışmaya devam eder." : `${PLATFORM_ADI[a.platform]} bu hesap için izin verdi.`}
-      />
+      <SayfaBasligi geri={GERI} baslik="Doğru hesap bu mu?" alt={`${PLATFORM_ADI[a.platform]} bu hesap için izin verdi.`} />
       <EylemFormu eylem={secilenleriEkle} gizli={{ secim, sec: a.anahtar }} className="kart max-w-[640px] p-5 sm:p-7">
         <BuyukAday aday={a} />
         <div className="mt-6">
@@ -171,7 +174,7 @@ function TekHesap({ aday: a, markalar, secim }: { aday: GorunenAday; markalar: {
           <MarkaSecimi id="marka" markalar={markalar} varsayilan={a.marka} oneri={a.yeniMarkaAdi} ek={a.anahtar} />
         </div>
         <div className="mt-6 flex flex-wrap gap-2.5">
-          <GonderDugmesi bekleyen="Kaydediliyor">{a.ekli ? "Kaydet" : "Evet, bu hesabı ekle"}</GonderDugmesi>
+          <GonderDugmesi bekleyen="Kaydediliyor">Evet, bu hesabı ekle</GonderDugmesi>
           <a href={`/baglan/${a.platform}`} className={dugmeSinifi("cerceve")}>
             Başka hesap seç
           </a>

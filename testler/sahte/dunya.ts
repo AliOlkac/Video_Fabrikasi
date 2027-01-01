@@ -165,6 +165,10 @@ export class SahteDunya {
     this.arizalar.push({ kosul, tur, durum: s.durum, yanit: s.yanit, ms: s.ms, kac: s.kac ?? 1 });
   }
 
+  arizalariSil(): void {
+    this.arizalar = [];
+  }
+
   /** Depoya doğrudan dosya koyar ve herkese açık adresini verir. */
   dosyaKoy(yol: string, veri: Buffer, tur = "video/mp4"): string {
     this.depo.set(yol, { veri, tur });
@@ -274,6 +278,9 @@ export class SahteDunya {
       if (Array.isArray(izin.allowedContentTypes) && !izin.allowedContentTypes.includes(tur) && i.basliklar["x-mpu-action"] !== "upload" && i.basliklar["x-mpu-action"] !== "complete") {
         return hata(400, "bad_request", `contentType "${String(tur)}" is not allowed`);
       }
+      const enBuyuk = Number(izin.maximumSizeInBytes ?? Infinity);
+      const yuklenen = [...(this.parcali.get(String(i.basliklar["x-mpu-upload-id"]))?.values() ?? [])].reduce((t, p) => t + p.byteLength, i.govde.byteLength);
+      if (yuklenen > enBuyuk) return hata(400, "bad_request", `the file length cannot be greater than ${enBuyuk}`);
       uzerineYaz = [...i.sorgu.entries()].some(([k, v]) => k.toLowerCase().includes("overwrite") && v === "true");
     }
     const tur = String(i.basliklar["x-content-type"] ?? i.basliklar["content-type"] ?? "application/octet-stream");

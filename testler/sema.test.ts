@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as sema from "@/lib/db/sema";
 import { veritabani } from "@/lib/db/baglanti";
+import { GOCLER } from "@/lib/db/gocler";
 import { yeniVeritabani } from "./sahte/kurulum";
 
 let kapat: () => Promise<void>;
@@ -45,7 +46,7 @@ describe("veritabanı şeması", () => {
     const havuzlar = Array.from({ length: 6 }, () => new Pool({ connectionString: process.env.DATABASE_URL, max: 1 }).on("error", () => {}));
     await Promise.all(havuzlar.map((h) => gocleriUygula(h)));
     const { rows } = await havuzlar[0]!.query("select count(*)::int as n from gocler");
-    expect(rows[0].n).toBe(1);
+    expect(rows[0].n).toBe(GOCLER.length);
     await Promise.all(havuzlar.map((h) => h.end()));
     await baska();
   });

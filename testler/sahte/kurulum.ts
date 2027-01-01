@@ -6,6 +6,7 @@ import { sifrele } from "@/lib/guvenlik/sifreleme";
 import { yeniKimlik } from "@/lib/kimlik";
 import { markaEkle } from "@/lib/markalar";
 import { PLATFORMLAR, type Platform } from "@/lib/platformlar/tipler";
+import { META_IZINLERI } from "@/lib/platformlar/meta";
 import { metaJetonuYaz, uygulamaKaydet } from "@/lib/uygulamalar";
 import { SAHTE_UYGULAMA, SahteDunya } from "./dunya";
 
@@ -68,14 +69,14 @@ export async function uygulamalariKur(): Promise<void> {
   await uygulamaKaydet("youtube", { istemciKimligi: SAHTE_UYGULAMA.google[0], istemciSirri: SAHTE_UYGULAMA.google[1] });
   await uygulamaKaydet("tiktok", { istemciKimligi: SAHTE_UYGULAMA.tiktok[0], istemciSirri: SAHTE_UYGULAMA.tiktok[1] });
   await uygulamaKaydet("meta", { istemciKimligi: SAHTE_UYGULAMA.meta[0], istemciSirri: SAHTE_UYGULAMA.meta[1] });
-  await metaJetonuYaz("EAAtest", null);
+  await metaJetonuYaz("EAAtest", null, []);
 }
 
 const BAGLI: Record<Platform, { harici: string; erisim: string; yenileme: string | null; kapsamlar: string[]; bilgi: Record<string, unknown> }> = {
   youtube: { harici: "UC_test", erisim: "yt-erisim", yenileme: "yt-yenileme", kapsamlar: ["https://www.googleapis.com/auth/youtube"], bilgi: { yuklemeler: "UU_UC_test", uzunVideo: "allowed" } },
   tiktok: { harici: "tt_open_1", erisim: "tt-erisim", yenileme: "tt-yenileme", kapsamlar: ["user.info.basic", "video.upload"], bilgi: {} },
-  instagram: { harici: "178400", erisim: "EAAtest", yenileme: null, kapsamlar: [], bilgi: {} },
-  facebook: { harici: "900100", erisim: "EAAsayfa", yenileme: null, kapsamlar: [], bilgi: {} },
+  instagram: { harici: "178400", erisim: "EAAtest", yenileme: null, kapsamlar: [...META_IZINLERI.instagram], bilgi: {} },
+  facebook: { harici: "900100", erisim: "EAAsayfa", yenileme: null, kapsamlar: [...META_IZINLERI.facebook], bilgi: {} },
 };
 
 export async function hesapKoy(platform: Platform, s: Partial<Hesap> = {}): Promise<Hesap> {

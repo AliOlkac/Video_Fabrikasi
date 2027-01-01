@@ -38,8 +38,8 @@ export function MetaKurulumu({ adres, durum, bitis }: { adres: string; durum: Uy
 
         <Adim no={3} baslik="Meta uygulaması oluştur">
           <p>
-            <Yazi>Create app</Yazi> düğmesine bas, ad olarak <b>Video Fabrikam</b> gibi bir şey yaz. <Yazi>Use cases</Yazi> adımında <Yazi>Content management</Yazi> süzgecini açıp{" "}
-            <b>ikisini birden</b> işaretle:
+            Meta ilk girişte geliştirici kaydı ister; telefonunu ya da e-postanı doğrulayıp devam et. Sonra <Yazi>Create app</Yazi> düğmesine bas, ad olarak <b>Video Fabrikam</b> gibi bir şey yaz.{" "}
+            <Yazi>Use cases</Yazi> adımında <Yazi>Content management</Yazi> süzgecini açıp <b>ikisini birden</b> işaretle:
           </p>
           <ul className="list-disc space-y-1.5 pl-5">
             <li>
@@ -65,7 +65,7 @@ export function MetaKurulumu({ adres, durum, bitis }: { adres: string; durum: Uy
           </div>
         </Adim>
 
-        <Adim no={5} baslik="Uygulama bilgilerini doldur, anahtarı buraya yapıştır" tamam={durum.kurulu}>
+        <Adim no={5} id="bilgiler" baslik="Uygulama bilgilerini doldur, anahtarı buraya yapıştır" tamam={durum.kurulu}>
           <p>
             Soldan <Yazi>App settings</Yazi> &gt; <Yazi>Basic</Yazi> sayfasını aç. Simgeyi yükle, bir kategori seç ve şu adresleri yapıştırıp kaydet:
           </p>

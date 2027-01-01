@@ -1,5 +1,6 @@
 import type { Hedef, HedefDurumu, Marka, Video } from "../db/sema";
 import type { HesapGorunum } from "../hesaplar";
+import { boyutMetni } from "../boyut";
 import { METIN_SINIRI } from "../metin";
 import type { GenelDurum } from "../paylasim-durumu";
 import type { HedefTam, PaylasimTam } from "../paylasimlar";
@@ -60,7 +61,7 @@ export function videoOzeti(v: Video): string {
   const p = [
     sureMetni(v.sureSn),
     v.genislik && v.yukseklik ? `${v.genislik}x${v.yukseklik} ${v.yukseklik > v.genislik ? "dikey" : v.yukseklik === v.genislik ? "kare" : "yatay"}` : "",
-    v.boyut ? `${(v.boyut / 1024 / 1024).toFixed(v.boyut > 10_485_760 ? 0 : 1)} MB` : "",
+    v.boyut ? boyutMetni(v.boyut) : "",
   ];
   return p.filter(Boolean).join(", ");
 }

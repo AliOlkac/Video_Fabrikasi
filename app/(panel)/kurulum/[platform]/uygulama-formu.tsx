@@ -14,7 +14,16 @@ export function UygulamaFormu({ durum, kimlikAdi, sirAdi, ornek, children }: { d
         <input id="kimlik" name="kimlik" required defaultValue={durum.istemciKimligi} placeholder={ornek} autoComplete="off" spellCheck={false} className="alan font-mono text-kucuk" />
       </div>
       <div>
-        <Etiket id="sir" yardim={durum.kurulu ? "Kayıtlı ve şifreli duruyor. Yalnızca değiştireceksen doldur." : "Şifrelenerek saklanır, bir daha hiçbir yerde gösterilmez."}>
+        <Etiket
+          id="sir"
+          yardim={
+            durum.kurulu
+              ? "Kayıtlı ve şifreli duruyor. Yalnızca değiştireceksen doldur."
+              : durum.okunamiyor
+                ? "Kayıtlı olan açılamıyor; yeniden yapıştır."
+                : "Şifrelenerek saklanır, bir daha hiçbir yerde gösterilmez."
+          }
+        >
           <span lang="en">{sirAdi}</span>
         </Etiket>
         <input id="sir" name="sir" type="password" required={!durum.kurulu} autoComplete="new-password" spellCheck={false} aria-describedby="sir-yardim" className="alan font-mono text-kucuk" />

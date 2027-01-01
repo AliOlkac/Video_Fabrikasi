@@ -43,7 +43,9 @@ export function coz(sifreli: string, baglam: string): string {
 
 export class SifreCozulemedi extends AcikHata {
   constructor() {
-    super("Kayıtlı izin açılamadı. GIZLI_ANAHTAR değişmiş olabilir; hesabı yeniden bağla.");
+    super(
+      "Kayıtlı izinler açılamıyor: GIZLI_ANAHTAR değişmiş. Vercel'e eski değerini geri yazıp Redeploy de. Eski değer yoksa Kurulum sayfasında gizli anahtarları yeniden yapıştır, sonra hesapları bağla.",
+    );
     this.name = "SifreCozulemedi";
   }
 }

@@ -6,7 +6,7 @@ import { IsKurali } from "@/lib/hata";
 import { markaEkle, markaGetir, markaGuncelle, markaSil, onayKuraliniDegistir } from "@/lib/markalar";
 import { YOUTUBE_GIZLILIKLERI, YOUTUBE_KATEGORILERI } from "@/lib/platformlar/secenekler";
 import { yayinlananlariTemizle } from "@/lib/videolar";
-import { SAAT_DILIMLERI, TEMIZLIK_GUNLERI } from "./secenekler";
+import { DEPO_BOYUTLARI, SAAT_DILIMLERI, TEMIZLIK_GUNLERI } from "./secenekler";
 
 export async function markayiEkle(form: FormData): Promise<EylemSonucu> {
   return eylem(async () => {
@@ -77,11 +77,12 @@ export async function markayiSil(form: FormData): Promise<EylemSonucu> {
   });
 }
 
-export async function temizligiKaydet(form: FormData): Promise<EylemSonucu> {
+export async function depoyuKaydet(form: FormData): Promise<EylemSonucu> {
   return eylem(async () => {
-    const secim = alan(form, "gun");
-    if (!(secim in TEMIZLIK_GUNLERI)) throw new IsKurali("Listeden bir süre seç.");
-    await ayarYaz("temizlikGunu", secim === "hic" ? null : Number(secim));
+    const [gun, sinir] = [alan(form, "gun"), alan(form, "sinir")];
+    if (!(gun in TEMIZLIK_GUNLERI) || !(sinir in DEPO_BOYUTLARI)) throw new IsKurali("Listeden bir seçenek seç.");
+    await ayarYaz("temizlikGunu", gun === "hic" ? null : Number(gun));
+    await ayarYaz("depoSiniriGb", Number(sinir));
     return "Kaydedildi.";
   });
 }

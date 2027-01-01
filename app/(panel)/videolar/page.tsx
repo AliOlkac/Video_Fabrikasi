@@ -7,7 +7,7 @@ import { KareTamamla } from "@/bilesenler/kare-tamamla";
 import { BosDurum, Hap, Kapak, SayfaBasligi, Uyari, type Ton } from "@/bilesenler/parcalar";
 import { Sayfalar, Suzgec } from "@/bilesenler/suzgec";
 import { VideoYukle } from "@/bilesenler/yukleme";
-import { EN_BUYUK_DEPO, MB } from "@/lib/depo";
+import { boyutMetni } from "@/lib/boyut";
 import type { Video } from "@/lib/db/sema";
 import { eksikKareler } from "@/lib/eksik-kareler";
 import { markalariGetir } from "@/lib/markalar";
@@ -40,13 +40,16 @@ export default async function Videolar({ searchParams }: { searchParams: Promise
     return `/videolar${u.size ? `?${u}` : ""}`;
   };
   const suzulu = Boolean(ara || markaId);
-  const doluluk = depo.bayt / EN_BUYUK_DEPO;
+  const doluluk = depo.bayt / depo.sinir;
 
   return (
     <>
       <Canli surekli={false} />
       <KareTamamla videolar={eksikKareler(videolar)} />
-      <SayfaBasligi baslik="Videolar" alt={depo.adet > 0 ? `Depoda ${depo.adet} video, ${boyutMetni(depo.bayt)}. Ücretsiz planda 1 GB yer var.` : "Paylaşacağın videolar burada durur."}>
+      <SayfaBasligi
+        baslik="Videolar"
+        alt={depo.adet > 0 ? `Depoda ${depo.adet} video var: ${boyutMetni(depo.sinir)} yerin ${boyutMetni(depo.bayt)} kadarı dolu.` : "Paylaşacağın videolar burada durur."}
+      >
         {bagli && (toplam > 0 || suzulu) && <VideoYukle markaId={markaId} />}
       </SayfaBasligi>
 
@@ -61,9 +64,9 @@ export default async function Videolar({ searchParams }: { searchParams: Promise
       {doluluk > 0.8 && (
         <div className="mb-6">
           <Uyari ton="uyari" baslik="Depo dolmak üzere">
-            Dolarsa Vercel depoyu 30 gün kapatabilir. Yayınlanmış videoları sil ya da{" "}
+            Yer kalmayınca yeni video yüklenemez. Yayınlanmış videoları sil ya da{" "}
             <Link href="/ayarlar#depo" className="bag">
-              kendiliğinden silinmesini aç
+              daha erken silinmelerini seç
             </Link>
             .
           </Uyari>
@@ -144,8 +147,4 @@ function VideoHapi({ video: v, kullanim: k }: { video: Video; kullanim?: VideoKu
               ? ["yesil", "Yayında"]
               : ["gri", "Paylaşılmadı"];
   return <Hap ton={ton}>{ad}</Hap>;
-}
-
-function boyutMetni(bayt: number): string {
-  return bayt >= 1000 * MB ? `${(bayt / (1024 * MB)).toLocaleString("tr-TR", { maximumFractionDigits: 1 })} GB` : `${Math.max(1, Math.round(bayt / MB))} MB`;
 }

@@ -1,3 +1,4 @@
+import { EN_BUYUK_VIDEO } from "@/lib/boyut";
 import { tarayiciYuklemesi } from "@/lib/depo";
 import { gosterilecekHata, IsKurali } from "@/lib/hata";
 import { videoGetir } from "@/lib/videolar";
@@ -13,7 +14,8 @@ export async function POST(istek: Request) {
       await tarayiciYuklemesi(istek, govde, async (yol, videoId) => {
         const v = videoId ? await videoGetir(videoId) : null;
         if (!v || v.durum !== "yukleniyor" || v.dosyaYolu !== yol || !v.tur) throw new IsKurali("Bu dosya için açılmış bir yükleme yok.");
-        return { tur: v.tur, dakika: 180 };
+        // Adres yalnızca yeri ayrılmış dosyayı alır; daha büyüğü depo sınırını aşabilirdi.
+        return { tur: v.tur, dakika: 180, enBuyuk: v.boyut ?? EN_BUYUK_VIDEO };
       }),
     );
   } catch (hata) {

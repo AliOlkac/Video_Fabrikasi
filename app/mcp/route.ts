@@ -5,7 +5,7 @@ import { hataMetni } from "@/lib/hata";
 import { istekKoku, kaynakSiteUygunMu, mcpAdresi } from "@/lib/mcp/adres";
 import { araclariKur, TALIMAT } from "@/lib/mcp/araclar";
 import { jetonCoz, KAPSAM, type JetonSahibi } from "@/lib/mcp/jetonlar";
-import { ortamEksikleri } from "@/lib/ortam";
+import { ortamHazir } from "@/lib/ortam";
 import { supur } from "@/lib/yayin/supur";
 
 /** Claude'un panele bağlandığı kapı. Geçerli bir erişim jetonu olmayan hiçbir istek içeri girmez. */
@@ -22,7 +22,7 @@ const isle = createMcpHandler((server) => araclariKur(server, { arkada: (is) => 
 async function karsila(istek: Request & { auth?: AuthInfo }): Promise<Response> {
   const koken = istekKoku(istek);
   if (!kaynakSiteUygunMu(istek.headers.get("origin"), koken)) return new Response("Bu siteden bağlanılamaz.", { status: 403 });
-  if (ortamEksikleri().length) return new Response("Panelin kurulumu tamamlanmamış.", { status: 503 });
+  if (!ortamHazir()) return new Response("Panelin kurulumu tamamlanmamış.", { status: 503 });
 
   const jeton = /^Bearer +(\S+)$/i.exec(istek.headers.get("authorization") ?? "")?.[1];
   let sahip: JetonSahibi | null;

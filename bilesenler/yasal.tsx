@@ -7,10 +7,12 @@ import { Isaret } from "./ikonlar";
 export function YasalSayfa({ baslik, children }: { baslik: string; children: React.ReactNode }) {
   return (
     <div className="mx-auto max-w-[760px] px-5 py-8 sm:py-12">
-      <Link href="/giris" className="inline-flex min-h-11 items-center gap-3 text-orta font-extrabold tracking-[-0.01em]">
-        <Isaret boyut={32} />
-        Video Fabrikası
-      </Link>
+      <header>
+        <Link href="/giris" className="inline-flex min-h-11 items-center gap-3 text-orta font-extrabold tracking-[-0.01em]">
+          <Isaret boyut={32} />
+          Video Fabrikası
+        </Link>
+      </header>
       <main className="mt-9">
         <h1 className="text-[2rem] leading-[1.1] tracking-[-0.022em] sm:text-dev">{baslik}</h1>
         <div className="mt-6 space-y-4 [&_h2]:mt-9 [&_h2]:text-bolum [&_ul]:list-disc [&_ul]:space-y-1.5 [&_ul]:pl-6">{children}</div>

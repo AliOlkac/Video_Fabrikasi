@@ -10,7 +10,7 @@ import { EylemPenceresi } from "@/bilesenler/pencere";
 import { VideoOynatici } from "@/bilesenler/video-oynatici";
 import { YayinSatiri } from "@/bilesenler/yayin-satiri";
 import { ayarOku } from "@/lib/ayarlar";
-import { MB } from "@/lib/depo";
+import { boyutMetni } from "@/lib/boyut";
 import { eksikKareler } from "@/lib/eksik-kareler";
 import { markalariGetir } from "@/lib/markalar";
 import { yayinAni } from "@/lib/masa";
@@ -19,7 +19,7 @@ import { PLATFORMLAR, PLATFORM_ADI } from "@/lib/platformlar/tipler";
 import { videoSorunlari } from "@/lib/platformlar/video-kurallari";
 import { videoGetir, yuklemeyiTamamla } from "@/lib/videolar";
 import { yoneticiGerekli } from "@/lib/yonetici";
-import { okunakliZaman, sureMetni } from "@/lib/zaman";
+import { cumledeZaman, sureMetni } from "@/lib/zaman";
 import { videoyuKaydet, videoyuSil } from "../eylemler";
 
 export const metadata: Metadata = { title: "Video" };
@@ -36,8 +36,8 @@ export default async function VideoSayfasi({ params }: { params: Promise<{ id: s
   const bilgiler = [
     sureMetni(v.sureSn),
     v.genislik && v.yukseklik ? `${v.genislik}×${v.yukseklik}` : "",
-    v.boyut ? `${Math.max(1, Math.round(v.boyut / MB))} MB` : "",
-    `${v.kaynak === "claude" ? "Claude ekledi" : "Sen yükledin"}, ${okunakliZaman(v.olusturuldu, dilim, simdi)}`,
+    v.boyut ? boyutMetni(v.boyut) : "",
+    `${v.kaynak === "claude" ? "Claude ekledi" : "Sen yükledin"}, ${cumledeZaman(v.olusturuldu, dilim, simdi)}`,
   ].filter(Boolean);
   const engeller = hazir ? PLATFORMLAR.flatMap((p) => videoSorunlari(p, v).map((s) => `${PLATFORM_ADI[p]}: ${s.mesaj}`)) : [];
 

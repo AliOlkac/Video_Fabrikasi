@@ -1,3 +1,5 @@
+import { veritabaniArizasiMi } from "./db/ariza";
+
 /**
  * Mesajı ekranda ve Claude'da aynen gösterilebilecek hata. Bunun dışındaki
  * hatalar (veritabanı, ağ, kod) gizli bilgi taşıyabilir; olduğu gibi gösterilmez.
@@ -31,10 +33,16 @@ export function hataMetni(hata: unknown): string {
 
 export type GosterilenHata = { mesaj: string; ayrintilar: string[] };
 
+const VERITABANI_YOK = "Panel veritabanına ulaşamıyor. Birkaç dakika sonra yeniden dene. Sürerse Vercel'de Storage sayfasından Neon'a bak: projeyle bağı kopmuş ya da ücretsiz süresi dolmuş olabilir.";
+
 /** Kullanıcıya ve Claude'a gösterilecek karşılık. Bilinmeyen hatanın aslı yalnızca sunucu kaydına yazılır. */
 export function gosterilecekHata(hata: unknown): GosterilenHata {
   if (hata instanceof AcikHata) return { mesaj: hata.message, ayrintilar: hata instanceof IsKurali ? hata.ayrintilar : [] };
   const kod = Math.random().toString(36).slice(2, 8).toUpperCase();
+  if (veritabaniArizasiMi(hata)) {
+    console.error(`Veritabanına ulaşılamadı [${kod}]:`, hata);
+    return { mesaj: VERITABANI_YOK, ayrintilar: [] };
+  }
   console.error(`Beklenmeyen hata [${kod}]:`, hata);
   return {
     mesaj: "Beklenmeyen bir sorun oldu. Videoların ve planların yerinde duruyor; biraz sonra yeniden dene.",

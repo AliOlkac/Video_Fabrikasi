@@ -1,7 +1,8 @@
 import { Check, RefreshCw, X } from "lucide-react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
-import { dugmeSinifi } from "@/bilesenler/dugme";
+import { DugmeBag, dugmeSinifi } from "@/bilesenler/dugme";
 import { EkleBagi } from "@/bilesenler/ekle-bagi";
 import { EylemFormu, GonderDugmesi } from "@/bilesenler/eylem-formu";
 import { MarkaSecimi } from "@/bilesenler/marka-secimi";
@@ -34,6 +35,8 @@ export default async function HesapSayfasi({ params }: { params: Promise<{ id: s
   const yol = eklemeYolu(h.platform, uygulamalar, h.markaId);
   const bitis = h.platform === "instagram" || h.platform === "facebook" ? h.erisimBitis : h.yenilemeBitis;
   const yetenekler = otomatik ? yetenekleri(h) : [];
+  // Google yalnızca deneme modundaki uygulamanın iznine bitiş tarihi koyar.
+  const deneme = h.platform === "youtube" && otomatik && h.yenilemeBitis !== null;
 
   return (
     <>
@@ -48,8 +51,39 @@ export default async function HesapSayfasi({ params }: { params: Promise<{ id: s
         <section className="mb-6 rounded-kart bg-kirmizi-zemin p-5 sm:p-6">
           <h2 className="text-orta">Bu hesap yeniden bağlanmalı</h2>
           <p className="mt-1 max-w-[68ch]">{h.durumNotu ?? "Hesabın izni düşmüş."} Bağlanana kadar bu hesaba yayın yapılamaz.</p>
+          {deneme && (
+            <p className="mt-1 max-w-[68ch]">
+              Google uygulaman deneme modunda kaldığı için izin her 7 günde bir düşüyor. Bir daha düşmesin diye önce{" "}
+              <Link href="/kurulum/youtube#yayina-al" className="bag">
+                Google&apos;da yayına al
+              </Link>
+              , sonra yeniden bağla.
+            </p>
+          )}
           <YenidenBagla hesap={h} yol={yol} />
         </section>
+      )}
+
+      {deneme && h.durum === "bagli" && (
+        <div className="mb-6">
+          <Uyari ton="uyari" baslik={`Bu kanalın izni ${okunakliZaman(h.yenilemeBitis!, dilim, simdi)} bitecek`}>
+            <p>Google uygulaman deneme modunda kaldığı için izin her 7 günde bir düşer. İki adımda kalıcı olur:</p>
+            <ol className="mt-3 space-y-3">
+              <li className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <span className="flex-1 basis-[240px]">1. Google&apos;da uygulamayı yayına al (Publish app).</span>
+                <DugmeBag href="/kurulum/youtube#yayina-al" tur="cerceve" kucuk>
+                  Nasıl yapılır?
+                </DugmeBag>
+              </li>
+              <li className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <span className="flex-1 basis-[240px]">2. Sonra kanalı bir kez yeniden bağla.</span>
+                <EkleBagi yol={yol} className={dugmeSinifi("cerceve", true)}>
+                  Yeniden bağla
+                </EkleBagi>
+              </li>
+            </ol>
+          </Uyari>
+        </div>
       )}
 
       <div className="grid items-start gap-6 lg:grid-cols-2">
@@ -163,7 +197,8 @@ function YenidenBagla({ hesap: h, yol }: { hesap: HesapGorunum; yol: EklemeYolu 
 }
 
 function aciklama(h: HesapGorunum): string {
-  if (h.baglantiTuru === "elle") return "Panel videoyu, metni ve etiketleri hazırlar. Saati gelince sana haber verir, uygulamada sen paylaşırsın.";
+  if (h.baglantiTuru === "elle")
+    return "Panel videoyu, metni ve etiketleri hazırlar. Saati gelince Masa'da seni bekler, uygulamada sen paylaşırsın. Telefonuna bildirim gelmez; o saatte paneli açman gerekir.";
   if (h.platform === "tiktok" && !h.kapsamlar.includes("video.publish")) return "Video, TikTok uygulamasındaki gelen kutuna taslak olarak düşer. Metni yapıştırıp yayınlamak sana kalır.";
   return "Onayladığın paylaşımlar saatinde kendiliğinden yayınlanır.";
 }
