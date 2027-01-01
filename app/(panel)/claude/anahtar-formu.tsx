@@ -28,7 +28,7 @@ export function AnahtarFormu({ adres }: { adres: string }) {
           <p className="mt-2 font-mono text-kucuk break-all">{anahtar}</p>
           <div className="mt-3 flex flex-wrap gap-2.5">
             <Kopyala metin={anahtar} ad="Anahtarı kopyala" />
-            <Kopyala metin={`claude mcp add --transport http video-fabrikasi ${adres} --header "Authorization: Bearer ${anahtar}"`} ad="Claude Code komutunu kopyala" />
+            <Kopyala metin={`claude mcp add --scope user --transport http video-fabrikasi ${adres} --header "Authorization: Bearer ${anahtar}"`} ad="Claude Code komutunu kopyala" />
           </div>
         </div>
       )}

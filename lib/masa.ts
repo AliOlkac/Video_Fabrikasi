@@ -1,12 +1,13 @@
 import { count } from "drizzle-orm";
 import { ayarOku } from "./ayarlar";
+import { boyutMetni } from "./boyut";
 import { sema, veritabani } from "./db/baglanti";
 import { hesaplariGetir, type HesapGorunum } from "./hesaplar";
 import { claudeBaglantilari } from "./mcp/jetonlar";
 import { depoBagli } from "./ortam";
 import { paylasimlariGetir, type HedefTam, type PaylasimTam } from "./paylasimlar";
 import { uygulamaDurumlari } from "./uygulamalar";
-import { depoKullanimi } from "./videolar";
+import { aylikIndirme, depoKullanimi, UCRETSIZ_INDIRME } from "./videolar";
 import { gunBasi, okunakliZaman, yerelGun } from "./zaman";
 
 /** Ana sayfada ve Claude'un "panel durumu" aracında kullanılan genel görünüm. */
@@ -50,7 +51,7 @@ const BASLAMADI_MS = 10 * 60_000;
 export async function masayiGetir(simdi = new Date()): Promise<Masa> {
   const dilim = await ayarOku("saatDilimi");
   const bugunBasi = gunBasi(simdi, dilim);
-  const [onayBekleyen, duzeltmede, taslaklar, yayinlar, senden, hesaplar, uygulamalar, depo, depoSorunu, sayilar] = await Promise.all([
+  const [onayBekleyen, duzeltmede, taslaklar, yayinlar, senden, hesaplar, uygulamalar, depo, depoSorunu, sayilar, indirme] = await Promise.all([
     paylasimlariGetir({ durumlar: ["onay_bekliyor"], eskidenYeniye: true, sinir: 30 }),
     paylasimlariGetir({ durumlar: ["duzeltme"], sinir: 20 }),
     paylasimlariGetir({ durumlar: ["taslak"], sinir: 20 }),
@@ -61,6 +62,7 @@ export async function masayiGetir(simdi = new Date()): Promise<Masa> {
     depoKullanimi(),
     ayarOku("depoSorunu"),
     sayimlar(),
+    aylikIndirme(),
   ]);
 
   const akis: AkisGunu[] = [];
@@ -94,6 +96,14 @@ export async function masayiGetir(simdi = new Date()): Promise<Masa> {
     uyari("depo-sorun", "Video deposu çalışmıyor", depoSorunu, "/kurulum");
   } else if (depo.bayt > depo.sinir * 0.8) {
     uyari("depo-dolu", "Video deposu dolmak üzere", "Yayınlanmış videoları sil ya da daha erken silinmelerini seç. Yer kalmayınca yeni video yüklenemez.", "/ayarlar#depo");
+  }
+  if (indirme !== null && indirme > UCRETSIZ_INDIRME * 0.7) {
+    uyari(
+      "indirme",
+      "Ücretsiz depo sınırına yaklaştın",
+      `Son 30 günde yaklaşık ${boyutMetni(indirme)} indirildi, sınır ${boyutMetni(UCRETSIZ_INDIRME)}. Aşılırsa Vercel depoyu 30 gün kapatır ve yayın yapılamaz. Daha küçük videolar yükle ya da Vercel Pro'ya geç.`,
+      "/ayarlar#depo",
+    );
   }
   if (Object.values(uygulamalar).some((u) => u.okunamiyor)) {
     uyari("anahtar", "GIZLI_ANAHTAR değişmiş", "Hesapların izinleri açılamıyor, yayın yapılamaz. Ne yapacağın Kurulum sayfasında yazıyor.", "/kurulum");

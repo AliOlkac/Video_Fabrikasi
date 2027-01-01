@@ -66,13 +66,14 @@ export function KapakSecici({ videoId, url, kapakVar }: { videoId: string; url: 
         <h2 id={`${id}-b`} className="text-bolum">
           Kapak karesini seç
         </h2>
+        <p className="mt-1 text-kucuk text-ikincil">Instagram&apos;da ve yatay YouTube videolarında görünür. YouTube Shorts kendi karesini kullanır.</p>
         {acik && (
           <>
             <video
               ref={video}
               src={`${url}#t=0.1`}
               crossOrigin="anonymous"
-              preload="auto"
+              preload="metadata"
               muted
               playsInline
               onLoadedMetadata={(e) => setSure(e.currentTarget.duration || 0)}

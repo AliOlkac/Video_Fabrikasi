@@ -1,7 +1,7 @@
 import type { Hedef, HedefDurumu, Marka, Video } from "../db/sema";
 import type { HesapGorunum } from "../hesaplar";
 import { boyutMetni } from "../boyut";
-import { METIN_SINIRI } from "../metin";
+import { kisalt, METIN_SINIRI } from "../metin";
 import type { GenelDurum } from "../paylasim-durumu";
 import type { HedefTam, PaylasimTam } from "../paylasimlar";
 import { TIKTOK_GIZLILIKLERI, YOUTUBE_GIZLILIKLERI, YOUTUBE_KATEGORILERI } from "../platformlar/secenekler";
@@ -38,7 +38,6 @@ export const HEDEF_DURUMU: Record<HedefDurumu, string> = {
   iptal: "Vazgeçildi",
 };
 
-const kisalt = (metin: string, sinir: number) => (metin.length > sinir ? `${metin.slice(0, sinir).trimEnd()}…` : metin);
 const girintili = (metin: string, bosluk: string) => metin.replace(/\n/g, `\n${bosluk}`);
 
 export const paylasimAdresi = (o: Ortam, id: string) => `${o.koken}/paylasimlar/${id}`;
@@ -91,7 +90,7 @@ export function videoSatiri(v: Video, o: Ortam, marka?: Marka | null, kullanim?:
 function ayarMetni(platform: Platform, a: HedefAyarlari): string {
   const p: (string | false | undefined)[] = [];
   if (platform === "youtube") {
-    p.push(YOUTUBE_GIZLILIKLERI[a.gizlilik ?? ""], a.kategori && YOUTUBE_KATEGORILERI[a.kategori], a.cocukIcin ? "çocuklar için" : "çocuklar için değil");
+    p.push(YOUTUBE_GIZLILIKLERI[a.gizlilik ?? ""], a.kategori && YOUTUBE_KATEGORILERI[a.kategori], a.cocukIcin ? "çocuklar için" : "çocuklar için değil", a.dil && `dili ${a.dil}`);
   }
   if (platform === "tiktok") p.push(a.mod === "dogrudan" ? `doğrudan yayın, ${TIKTOK_GIZLILIKLERI[a.gizlilik ?? ""] ?? "görünürlük seçilmedi"}` : undefined);
   if (platform === "instagram") p.push(a.akistaGoster === false && "yalnızca Reels sekmesinde");
@@ -114,6 +113,7 @@ function hedefMetni(h: HedefTam, v: Video): string {
   return [
     `- ${hesapAdi(h.hesap)} (${h.hesapId}), ${yayinBicimi(h.platform, v)}: ${HEDEF_DURUMU[h.durum]}`,
     h.hata && (h.durum === "hata" || h.durum === "belirsiz") && `Neden: ${h.hata}`,
+    h.hataTeknik && (h.durum === "hata" || h.durum === "belirsiz") && `Platformun yanıtı (bilgi amaçlı): ${h.hataTeknik}`,
     h.uyari && `Uyarı: ${h.uyari}`,
     h.baglanti && `Bağlantı: ${h.baglanti}`,
     istatistikMetni(h.istatistik) && `İstatistik: ${istatistikMetni(h.istatistik)}`,

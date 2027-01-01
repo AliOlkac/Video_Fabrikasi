@@ -1,15 +1,18 @@
 import type { McpServer, ToolAnnotations } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { ayarOku } from "../ayarlar";
+import { dilKodu } from "../dil";
 import type { Marka } from "../db/sema";
 import { boyutMetni, EN_BUYUK_VIDEO, MB } from "../boyut";
-import { dosyaOku, EN_BUYUK_KAPAK, yuklemeAdresi } from "../depo";
+import { dosyaOku, EN_BUYUK_KAPAK, EN_BUYUK_RESIM, yuklemeAdresi } from "../depo";
 import { hedefAyarlari } from "../girdi";
 import { gosterilecekHata, hataMetni, IsKurali, SurumDegisti } from "../hata";
-import { hesaplariGetir } from "../hesaplar";
+import { hesaplariGetir, type HesapGorunum } from "../hesaplar";
+import { enCokIzlenenler, yayinIstatistikleri } from "../istatistik";
 import { markaCoz, markaEkle, markaGetir, markaGuncelle, markalariGetir } from "../markalar";
 import type { MarkaRehberi } from "../marka-tipleri";
 import { masayiGetir } from "../masa";
+import { kisalt } from "../metin";
 import type { Kim } from "../olay";
 import {
   GORUNUMLER,
@@ -26,7 +29,8 @@ import {
 } from "../paylasimlar";
 import { PLATFORM_ADI, PLATFORMLAR } from "../platformlar/tipler";
 import { yayinBicimi } from "../platformlar/video-kurallari";
-import { adrestenEkle, bekleyenYuklemeleriTamamla, depoKullanimi, videoGetir, videoGuncelle, videoKullanimlari, videolariGetir, yuklemeYeriAc } from "../videolar";
+import { sigdir } from "../resim";
+import { adrestenEkle, bekleyenYuklemeleriTamamla, depoKullanimi, videoGetir, videoGuncelle, videoKullanimlari, videolariGetir, yuklemeYeriAc, yuklemeyiTamamla } from "../videolar";
 import { istatistikleriTazele } from "../yayin/supur";
 import { cumledeZaman, gunAdi, gunBasi, metindenZamana, okunakliZaman, saat, yerelGirdi } from "../zaman";
 import { HEDEF_DURUMU, hesapAdi, hesapSatiri, paylasimAdresi, paylasimMetni, paylasimSatiri, rehberMetni, sinirMetni, videoSatiri, type Ortam } from "./metinler";
@@ -113,7 +117,7 @@ function ekle<S extends z.ZodType>(server: McpServer, ad: string, t: Tanim<S>): 
 
 const videoNo = z.string().max(40).describe("Video numarası (vid_…)");
 const paylasimNo = z.string().max(40).describe("Paylaşım numarası (pay_…)");
-const hesapNo = z.string().max(40).describe("Hesap numarası (hes_…), panel_durumu listesinden");
+const hesapNo = z.string().max(40).describe("Hesap numarası (hes_…), panel_durumu listesinden. Tek hesaba uyuyorsa platformun ya da hesabın adı da olur.");
 const markaAdi = z.string().max(80).describe("Markanın adı ya da numarası (mrk_…)");
 const sayfa = z.number().int().min(1).max(200).optional().describe("Sayfa numarası, 1'den başlar");
 const zaman = z.string().max(40).describe("Yayın saati, panelin saat diliminde: 2026-01-24T19:30");
@@ -149,6 +153,24 @@ async function videoBul(id: string) {
   if (!v) throw new IsKurali(`"${id}" numaralı bir video yok. Numaraları videolari_listele ile alabilirsin.`);
   return v;
 }
+
+const kucuk = (s: string) => s.trim().replace(/^@/, "").toLocaleLowerCase("tr");
+
+/** Claude hesabı numarasıyla da adıyla da söyleyebilir. Anlaşılmayan değer sessizce yutulmaz, seçenekler sayılır. */
+function hesapSec(deger: string, hesaplar: HesapGorunum[]): HesapGorunum {
+  const aranan = kucuk(deger);
+  const uyan = hesaplar.filter((h) => h.id === deger.trim());
+  if (uyan.length === 0) {
+    uyan.push(...hesaplar.filter((h) => h.durum !== "kapali" && [h.ad, h.kullaniciAdi ?? "", h.platform, PLATFORM_ADI[h.platform]].some((x) => x && kucuk(x) === aranan)));
+  }
+  if (uyan.length === 1) return uyan[0]!;
+  const secenekler = (uyan.length ? uyan : hesaplar.filter((h) => h.durum !== "kapali")).map((h) => `${hesapAdi(h)} (${h.id})`).join(", ");
+  throw new IsKurali(
+    `"${deger}" ${uyan.length ? "birden çok hesaba uyuyor" : "adında ya da numarasında bir hesap yok"}. ${secenekler ? `Hesap numarasını ver: ${secenekler}.` : "Henüz hesap eklenmemiş."}`,
+  );
+}
+
+const hesapCoz = async (deger: string) => hesapSec(deger, await hesaplariGetir({ kapaliDahil: true }));
 
 const sonraki = (p: PaylasimTam, o: Ortam): string => {
   switch (p.genel) {
@@ -188,6 +210,9 @@ async function enCokBekle<T>(is: Promise<T>, ms: number): Promise<T | null> {
   }
 }
 
+/** claude.ai bir yanıtta yaklaşık 150.000 karakter kabul eder; resim base64 olunca üçte bir büyür. */
+const EN_BUYUK_YANIT_RESMI = 100_000;
+
 /* ---- Araçlar ---- */
 
 export function araclariKur(server: McpServer, s: { arkada: Arkada; bekleMs?: number }): void {
@@ -200,6 +225,8 @@ export function araclariKur(server: McpServer, s: { arkada: Arkada; bekleMs?: nu
     is: async (_, { o }) => {
       const [m, hesaplar, markalar, depo] = await Promise.all([masayiGetir(o.simdi), hesaplariGetir(), markalariGetir(), depoKullanimi()]);
       const markasiz = hesaplar.filter((h) => !h.markaId);
+      const plan = m.akis.flatMap((g) => g.ogeler.map((x) => paylasimSatiri(x.paylasim, o)));
+      const kesik = (toplam: number, gosterilen: number) => (toplam > gosterilen ? `; ilk ${gosterilen} tanesi, hepsi paylasimlari_listele'de` : "");
       const markaBlogu = (x: Marka) => {
         const bunun = hesaplar.filter((h) => h.markaId === x.id);
         return [
@@ -217,24 +244,25 @@ export function araclariKur(server: McpServer, s: { arkada: Arkada; bekleMs?: nu
         hesaplar.length === 0 && "Henüz hesap yok.",
         `Yeni hesabı kullanıcı kendisi bağlar: ${o.koken}/hesaplar`,
         liste(
-          "YÖNETİCİ DÜZELTME İSTEDİ (önce bunlar)",
+          `YÖNETİCİ DÜZELTME İSTEDİ (${m.sayilar.duzeltme}, önce bunlar${kesik(m.sayilar.duzeltme, m.duzeltmede.length)})`,
           m.duzeltmede.map((p) => paylasimSatiri(p, o)),
         ),
         liste(
-          `ONAY BEKLEYEN (${m.onayBekleyen.length})`,
+          `ONAY BEKLEYEN (${m.sayilar.onay}${kesik(m.sayilar.onay, Math.min(25, m.onayBekleyen.length))})`,
           m.onayBekleyen.slice(0, 25).map((p) => paylasimSatiri(p, o)),
         ),
         liste(
-          "TASLAKLAR",
+          `TASLAKLAR (${m.sayilar.taslak}${kesik(m.sayilar.taslak, Math.min(15, m.taslaklar.length))})`,
           m.taslaklar.slice(0, 15).map((p) => paylasimSatiri(p, o)),
         ),
-        liste("ÖNÜMÜZDEKİ 7 GÜN", m.akis.flatMap((g) => g.ogeler.map((x) => paylasimSatiri(x.paylasim, o))).slice(0, 40)),
+        liste(`ÖNÜMÜZDEKİ 7 GÜN${kesik(plan.length, Math.min(40, plan.length))}`, plan.slice(0, 40)),
         liste(
           "DİKKAT İSTEYEN",
           m.beklenenler.map((b) => {
             if (b.tur === "uyari") return `- ${b.baslik}. ${b.metin} ${o.koken}${b.href}`;
             if (b.tur === "hesap") return `- ${hesapAdi(b.hesap)} hesabının izni düşmüş; yönetici yeniden bağlamalı: ${o.koken}/hesaplar/${b.hesap.id}`;
-            return `- "${b.paylasim.ad}" (${b.paylasim.id}), ${hesapAdi(b.hedef.hesap)}: ${HEDEF_DURUMU[b.hedef.durum]}${b.hedef.hata ? `. ${b.hedef.hata}` : ""}`;
+            const neden = b.hedef.durum === "yayinda" ? b.hedef.uyari : b.hedef.hata;
+            return `- "${b.paylasim.ad}" (${b.paylasim.id}), ${hesapAdi(b.hedef.hesap)}: ${HEDEF_DURUMU[b.hedef.durum]}${neden ? `. ${neden}` : ""}`;
           }),
         ),
         "",
@@ -256,22 +284,14 @@ export function araclariKur(server: McpServer, s: { arkada: Arkada; bekleMs?: nu
       const bloklar = await Promise.all(
         markalar.map(async (m) => {
           const platformlar = PLATFORMLAR.filter((p) => hesaplar.some((h) => h.markaId === m.id && h.platform === p));
-          const gecmis = await paylasimlariGetir({ gorunum: "gecmis", markaId: m.id, sinir: 60 });
-          const iyiler = gecmis
-            .flatMap((p) => p.hedefler)
-            .filter((h) => h.durum === "yayinda" && h.istatistik?.izlenme)
-            .sort((a, b) => b.istatistik!.izlenme! - a.istatistik!.izlenme!)
-            .slice(0, 5);
+          const iyiler = await enCokIzlenenler(m.id, 5);
           return [
             `${m.ad} (${m.id})`,
             rehberMetni(m),
             platformlar.length > 0 && `\nMetin sınırları\n${platformlar.map((p) => `- ${sinirMetni(p)}`).join("\n")}`,
             liste(
               "Bu markada en çok izlenenler",
-              iyiler.map(
-                (h) =>
-                  `- ${PLATFORM_ADI[h.platform]}, ${h.istatistik!.izlenme!.toLocaleString("tr")} izlenme: ${[h.baslik, h.aciklama.slice(0, 220).replace(/\s+/g, " ")].filter(Boolean).join(" | ")}`,
-              ),
+              iyiler.map((h) => `- ${PLATFORM_ADI[h.platform]}, ${h.izlenme.toLocaleString("tr")} izlenme: ${[h.baslik, kisalt(h.aciklama.replace(/\s+/g, " "), 220)].filter(Boolean).join(" | ")}`),
             ),
           ]
             .filter(Boolean)
@@ -288,23 +308,25 @@ export function araclariKur(server: McpServer, s: { arkada: Arkada; bekleMs?: nu
       "Yeni marka ekler ya da var olan markanın yazım rehberini günceller. Kullanıcı bir marka için kalıcı bir tercih söylediğinde (ton, etiket, yasak kelime, kural) buraya yaz ki sonraki konuşmalarda da bilinsin. Yalnızca verilen alanlar değişir. Create a brand or update its style guide.",
     girdi: z.strictObject({
       marka: markaAdi.optional().describe("Düzenlenecek markanın adı ya da numarası. Yeni marka eklerken verme."),
-      ad: z.string().max(60).optional().describe("Yeni markanın adı ya da değişecekse yeni adı"),
+      ad: z.string().max(60).optional().describe("Yalnızca yeni markada. Var olan markanın adını yönetici panelden değiştirir."),
       tanitim: z.string().max(2000).optional().describe("Kanal ne anlatıyor"),
       hedef_kitle: z.string().max(1000).optional(),
       ton: z.string().max(1000).optional().describe("Nasıl konuşur: samimi, ciddi, esprili…"),
-      dil: z.string().max(20).optional().describe("Metinlerin dili, örneğin tr"),
+      dil: z.string().max(20).optional().describe("Metinlerin dili, iki harfli kod: tr, en, de. YouTube'a videonun dili olarak da gider."),
       sabit_etiketler: z.array(z.string().max(100)).max(60).optional().describe("Listenin tamamı; eskisinin yerine geçer"),
       yasakli_kelimeler: z.array(z.string().max(100)).max(60).optional().describe("Listenin tamamı; eskisinin yerine geçer"),
       kurallar: z.string().max(4000).optional().describe("Uyulacak diğer kuralların tamamı; eskisinin yerine geçer"),
     }),
     tur: "yazar",
     is: async (g) => {
+      const dil = g.dil === undefined ? undefined : dilKodu(g.dil);
+      if (dil === null) throw new IsKurali(`"${g.dil}" dil olarak anlaşılmadı. İki harfli kodunu yaz: tr, en, de.`);
       const yeni: MarkaRehberi = Object.fromEntries(
         Object.entries({
           tanitim: g.tanitim,
           hedefKitle: g.hedef_kitle,
           ton: g.ton,
-          dil: g.dil,
+          dil,
           sabitEtiketler: g.sabit_etiketler,
           yasakliKelimeler: g.yasakli_kelimeler,
           kurallar: g.kurallar,
@@ -316,7 +338,10 @@ export function araclariKur(server: McpServer, s: { arkada: Arkada; bekleMs?: nu
         return metin(`Marka eklendi: ${m.ad} (${m.id}). Bu markanın paylaşımları yönetici onayıyla yayınlanır.`, rehberMetni(m));
       }
       const eski = await markaCoz(g.marka);
-      const m = await markaGuncelle(eski.id, { ad: g.ad, rehber: { ...eski.rehber, ...yeni } });
+      if (g.ad !== undefined && g.ad.trim() !== eski.ad) {
+        throw new IsKurali("Var olan markanın adını yalnızca yönetici değiştirebilir: panelde Ayarlar > Markalar. Yeni bir marka ekleyeceksen marka alanını verme.");
+      }
+      const m = await markaGuncelle(eski.id, { rehber: { ...eski.rehber, ...yeni } });
       return metin(`Marka güncellendi: ${m.ad} (${m.id})`, rehberMetni(m));
     },
   });
@@ -329,7 +354,11 @@ export function araclariKur(server: McpServer, s: { arkada: Arkada; bekleMs?: nu
       ad: z.string().max(200).describe("Videonun panelde görünecek kısa ve anlaşılır adı"),
       notlar: z.string().max(4000).optional().describe("Videoda ne oluyor: konu, sahneler, konuşulan metin. Sonra metin yazarken işe yarar."),
       marka: markaAdi.optional(),
-      kapak_adresi: z.string().max(4000).optional().describe("Varsa kapak resminin https adresi (JPG, PNG, WebP; en fazla 5 MB)"),
+      kapak_adresi: z
+        .string()
+        .max(4000)
+        .optional()
+        .describe(`Varsa kapak resminin https adresi (JPG, PNG, WebP; en fazla ${boyutMetni(EN_BUYUK_RESIM)})`),
     }),
     tur: "yazar",
     disari: true,
@@ -382,7 +411,10 @@ export function araclariKur(server: McpServer, s: { arkada: Arkada; bekleMs?: nu
         `curl -fsS -T DOSYA -H "Content-Type: ${tur}" -H "x-content-type: ${tur}" "${adres}"`,
         "",
         'Komut bitince videolari_listele çağır; dosya denetlenir ve "hazır" olur.',
-        `Ağ izni yok gibi bir hata alırsan (host not allowed, 403, proxy): kullanıcı claude.ai'de Settings > Capabilities altında "Use the internet while making files" ayarını açıp izinli sitelere ${new URL(adres).hostname} eklemeli. Eklemek istemezse dosyayı kendisi yükleyebilir: ${o.koken}/videolar`,
+        `Ağ izni yok gibi bir hata alırsan (host not allowed, 403, proxy), kullanıcı ${new URL(adres).hostname} adresine izin vermeli:`,
+        '- claude.ai sohbetinde: Settings > Capabilities altında "Use the internet while making files" açık olacak, adres Allowed websites listesine eklenecek.',
+        "- Claude Code bulut oturumunda: ortamın ayarlarında Network access > Allowed domains listesine eklenecek.",
+        `İzin vermek istemezse dosyayı kendisi yükleyebilir: ${o.koken}/videolar`,
       );
     },
   });
@@ -438,9 +470,14 @@ export function araclariKur(server: McpServer, s: { arkada: Arkada; bekleMs?: nu
       }
       try {
         const { veri, tur } = await dosyaOku(resim, EN_BUYUK_KAPAK);
+        const sigan = await sigdir(veri, EN_BUYUK_YANIT_RESMI);
+        if (!sigan) {
+          bilgi.content.push({ type: "text", text: `Resim buraya sığmayacak kadar büyük, adresi: ${resim}` });
+          return bilgi;
+        }
         bilgi.content.push(
           { type: "text", text: v.karelerUrl ? "Aşağıda videonun başından sonuna altı kare var; köşelerinde kaçıncı saniye olduğu yazıyor." : "Aşağıda videonun kapağı var." },
-          { type: "image", data: veri.toString("base64"), mimeType: tur },
+          { type: "image", data: sigan.toString("base64"), mimeType: sigan === veri ? tur : "image/jpeg" },
         );
       } catch (hata) {
         console.error("Kareler okunamadı:", v.id, hataMetni(hata));
@@ -471,8 +508,14 @@ export function araclariKur(server: McpServer, s: { arkada: Arkada; bekleMs?: nu
   ekle(server, "kapak_ekle", {
     baslik: "Kapak resmi ekle",
     aciklama:
-      "İnternetteki bir resmi videonun kapağı yapar. YouTube küçük resmi ve Instagram kapağı olarak kullanılır; YouTube Shorts kendi karesini gösterir. Panele yüklenen videoların kapağı kendiliğinden alınır, bunu yalnızca özel bir kapak istendiğinde kullan. Videonun onaylanmış paylaşımı varsa yeniden onaya döner. Set a custom thumbnail from an image URL.",
-    girdi: z.strictObject({ video: videoNo, adres: z.string().max(4000).describe("Resmin https adresi (JPG, PNG, WebP; en fazla 5 MB)") }),
+      "İnternetteki bir resmi videonun kapağı yapar. Instagram kapağı ve yatay YouTube videosunun küçük resmi olur; YouTube Shorts kendi karesini gösterir, kanal özel küçük resme izin vermiyorsa YouTube kendi seçer. TikTok ve Facebook bu kapağı almaz. Panele yüklenen videoların kapağı kendiliğinden alınır, bunu yalnızca özel bir kapak istendiğinde kullan. Videonun onaylanmış paylaşımı varsa yeniden onaya döner. Set a custom thumbnail from an image URL.",
+    girdi: z.strictObject({
+      video: videoNo,
+      adres: z
+        .string()
+        .max(4000)
+        .describe(`Resmin https adresi (JPG, PNG, WebP; en fazla ${boyutMetni(EN_BUYUK_RESIM)})`),
+    }),
     tur: "yazar",
     disari: true,
     is: async (g, { kim }) => {
@@ -503,13 +546,16 @@ export function araclariKur(server: McpServer, s: { arkada: Arkada; bekleMs?: nu
     tur: "yazar",
     disari: true,
     is: async (g, { kim, o }) => {
+      // Dosya az önce yüklendiyse panel henüz denetlememiş olabilir.
+      if ((await videoBul(g.video)).durum === "yukleniyor") await yuklemeyiTamamla(g.video, kim);
+      const hesaplar = await hesaplariGetir({ kapaliDahil: true });
       const sonuc = await paylasimOlustur(
         {
           videoId: g.video,
           ad: g.ad,
           zaman: g.zaman ? zamanCoz(g.zaman, o.dilim) : null,
           claudeNotu: g.not,
-          hedefler: g.hedefler.map(hedefGirdisi),
+          hedefler: g.hedefler.map((h) => hedefGirdisi(h, hesaplar)),
           taslak: g.taslak,
           tekrarIzni: g.tekrar_izni,
           hemen: g.hemen,
@@ -545,6 +591,7 @@ export function araclariKur(server: McpServer, s: { arkada: Arkada; bekleMs?: nu
     disari: true,
     is: async (g, { kim, o }) => {
       await paylasimBul(g.paylasim);
+      const hesaplar = await hesaplariGetir({ kapaliDahil: true });
       const sonuc = await paylasimGuncelle(
         g.paylasim,
         g.surum,
@@ -553,8 +600,8 @@ export function araclariKur(server: McpServer, s: { arkada: Arkada; bekleMs?: nu
           ad: g.ad,
           zaman: g.zaman === undefined ? undefined : g.zaman ? zamanCoz(g.zaman, o.dilim) : null,
           claudeNotu: g.not,
-          hedefler: g.hedefler?.map(hedefGirdisi),
-          cikar: g.cikar,
+          hedefler: g.hedefler?.map((h) => hedefGirdisi(h, hesaplar)),
+          cikar: g.cikar?.map((x) => hesapSec(x, hesaplar).id),
           gonder: g.onaya_gonder,
           tekrarIzni: g.tekrar_izni,
           hemen: g.hemen,
@@ -586,8 +633,8 @@ export function araclariKur(server: McpServer, s: { arkada: Arkada; bekleMs?: nu
       const p = await paylasimlariGetir({
         gorunum: g.gorunum,
         markaId: g.marka ? (await markaCoz(g.marka)).id : undefined,
-        hesapId: g.hesap,
-        videoId: g.video,
+        hesapId: g.hesap ? (await hesapCoz(g.hesap)).id : undefined,
+        videoId: g.video ? (await videoBul(g.video)).id : undefined,
         bas: gunCoz(g.baslangic, o.dilim, false),
         son: gunCoz(g.bitis, o.dilim, true),
         sinir: 26,
@@ -648,59 +695,58 @@ export function araclariKur(server: McpServer, s: { arkada: Arkada; bekleMs?: nu
     aciklama:
       "Panelden yayınlanan videoların izlenme, beğeni ve yorum sayıları; hesap toplamları ve en çok izlenenler. Neyin tuttuğunu görüp yeni metinleri ona göre yazmak için kullan. Views, likes and comments of published posts.",
     girdi: z.strictObject({
-      gun: z.number().int().min(1).max(365).optional().describe("Son kaç gün, varsayılan 30"),
+      gun: z.number().int().min(1).max(365).optional().describe("Son kaç gün, varsayılan 30. Tarih verirsen bunu verme."),
+      baslangic: z.string().max(40).optional().describe("Bu günden sonra yayınlananlar: 2026-01-01"),
+      bitis: z.string().max(40).optional().describe("Bu güne kadar yayınlananlar: 2026-01-31"),
       marka: markaAdi.optional(),
       hesap: hesapNo.optional(),
     }),
     tur: "okur",
     disari: true,
     is: async (g, { o }) => {
-      const gun = g.gun ?? 30;
+      if (g.gun && g.baslangic) throw new IsKurali("gun ile baslangic birlikte verilmez; birini seç.");
+      const [markaId, hesapId] = [g.marka ? (await markaCoz(g.marka)).id : undefined, g.hesap ? (await hesapCoz(g.hesap)).id : undefined];
+      const son = gunCoz(g.bitis, o.dilim, true) ?? o.simdi;
+      const bas = gunCoz(g.baslangic, o.dilim, false) ?? new Date(gunBasi(son < o.simdi ? son : o.simdi, o.dilim).getTime() - (g.gun ?? 30) * 86_400_000);
+      if (bas >= son) throw new IsKurali("Başlangıç günü bitişten önce olmalı.");
       await istatistikleriTazele(Date.now() + 15_000, { sinir: 12, eskiSaat: 1 });
-      const bas = new Date(gunBasi(o.simdi, o.dilim).getTime() - gun * 86_400_000);
-      const paylasimlar = await paylasimlariGetir({
-        markaId: g.marka ? (await markaCoz(g.marka)).id : undefined,
-        hesapId: g.hesap,
-        bas: new Date(bas.getTime() - 7 * 86_400_000),
-        son: o.simdi,
-        sinir: 300,
-      });
-      const satirlar = paylasimlar.flatMap((p) => p.hedefler.map((h) => ({ p, h }))).filter(({ h }) => h.durum === "yayinda" && h.bitti && h.bitti >= bas && (!g.hesap || h.hesapId === g.hesap));
-      if (satirlar.length === 0) return metin(`Son ${gun} günde panelden yayınlanmış video yok.`);
+      const [t, hesaplar] = await Promise.all([yayinIstatistikleri({ markaId, hesapId, bas, son }, 40), hesaplariGetir({ kapaliDahil: true })]);
+      const gunler = `${yerelGirdi(bas, o.dilim).slice(0, 10)} ile ${yerelGirdi(son, o.dilim).slice(0, 10)} arasında`;
+      if (t.adet === 0) return metin(`${gunler} panelden yayınlanmış video yok.`);
       const sayi = (n: number | undefined) => (n === undefined ? "-" : n.toLocaleString("tr"));
-      const hesaplar = new Map<string, { ad: string; adet: number; izlenme: number; begeni: number; yorum: number }>();
-      for (const { h } of satirlar) {
-        const t = hesaplar.get(h.hesapId) ?? { ad: hesapAdi(h.hesap), adet: 0, izlenme: 0, begeni: 0, yorum: 0 };
-        hesaplar.set(h.hesapId, {
-          ad: t.ad,
-          adet: t.adet + 1,
-          izlenme: t.izlenme + (h.istatistik?.izlenme ?? 0),
-          begeni: t.begeni + (h.istatistik?.begeni ?? 0),
-          yorum: t.yorum + (h.istatistik?.yorum ?? 0),
-        });
-      }
-      const sirali = satirlar.sort((a, b) => (b.h.istatistik?.izlenme ?? -1) - (a.h.istatistik?.izlenme ?? -1));
+      const adi = (id: string) => hesapAdi(hesaplar.find((h) => h.id === id)!);
+      const zamanlar = t.hesaplar.flatMap((h) => [h.enEski, h.enYeni]).filter((z): z is Date => z !== null);
+      const [enEski, enYeni] = [Math.min(...zamanlar.map(Number)), Math.max(...zamanlar.map(Number))];
       return metin(
-        `Son ${gun} gün, ${satirlar.length} yayın`,
+        `${gunler} ${t.adet} yayın. Sayılar yayınların bugüne kadarki toplamıdır.`,
         "",
         "Hesap | Yayın | İzlenme | Beğeni | Yorum",
-        ...[...hesaplar.values()].sort((a, b) => b.izlenme - a.izlenme).map((t) => [t.ad, t.adet, sayi(t.izlenme), sayi(t.begeni), sayi(t.yorum)].join(" | ")),
+        ...t.hesaplar.map((h) => [adi(h.hesapId), h.adet, sayi(h.izlenme), sayi(h.begeni), sayi(h.yorum)].join(" | ")),
         "",
-        `En çok izlenenler${sirali.length > 40 ? " (ilk 40)" : ""}: Yayın | Hesap | Çıktı | İzlenme | Beğeni | Yorum`,
-        ...sirali
-          .slice(0, 40)
-          .map(({ p, h }) =>
-            [`"${h.baslik || p.ad}" (${p.id})`, hesapAdi(h.hesap), okunakliZaman(h.bitti!, o.dilim, o.simdi), sayi(h.istatistik?.izlenme), sayi(h.istatistik?.begeni), sayi(h.istatistik?.yorum)].join(
-              " | ",
-            ),
-          ),
-        satirlar.some(({ h }) => !h.istatistik) && '\n"-" olanların sayısı henüz gelmedi ya da hesap elle eklendiği için okunamıyor.',
+        `En çok izlenenler${t.adet > t.yayinlar.length ? ` (${t.adet} yayından ilk ${t.yayinlar.length})` : ""}: Yayın | Hesap | Çıktı | İzlenme | Beğeni | Yorum`,
+        ...t.yayinlar.map((y) =>
+          [
+            `"${y.baslik || y.ad}" (${y.paylasimId})`,
+            adi(y.hesapId),
+            okunakliZaman(y.bitti!, o.dilim, o.simdi),
+            sayi(y.istatistik?.izlenme),
+            sayi(y.istatistik?.begeni),
+            sayi(y.istatistik?.yorum),
+          ].join(" | "),
+        ),
+        "",
+        zamanlar.length > 0 &&
+          `Sayılar en son ${okunakliZaman(new Date(enYeni), o.dilim, o.simdi)} alındı${enYeni - enEski > 86_400_000 ? `; en eskisi ${okunakliZaman(new Date(enEski), o.dilim, o.simdi)} kalma. 30 günden eski yayınların sayısı artık yenilenmez` : ""}.`,
+        t.hesaplar.some((h) => h.sayisiz > 0) && '"-" olanların sayısı henüz gelmedi ya da hesap elle eklendiği için okunamıyor; toplamlara katılmadılar.',
       );
     },
   });
 }
 
-function hedefGirdisi(h: { hesap: string } & Omit<HedefGirdisi, "hesapId">): HedefGirdisi {
-  const { hesap, ...gerisi } = h;
-  return { hesapId: hesap, ...gerisi };
+function hedefGirdisi(h: { hesap: string } & Omit<HedefGirdisi, "hesapId">, hesaplar: HesapGorunum[]): HedefGirdisi {
+  const { hesap, ayarlar, ...gerisi } = h;
+  if (ayarlar?.dil === undefined) return { hesapId: hesapSec(hesap, hesaplar).id, ayarlar, ...gerisi };
+  const dil = dilKodu(ayarlar.dil);
+  if (!dil) throw new IsKurali(`"${ayarlar.dil}" dil olarak anlaşılmadı. İki harfli kodunu yaz: tr, en, de.`);
+  return { hesapId: hesapSec(hesap, hesaplar).id, ayarlar: { ...ayarlar, dil }, ...gerisi };
 }

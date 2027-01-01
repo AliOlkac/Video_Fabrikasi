@@ -1,4 +1,4 @@
-import { lt, sql } from "drizzle-orm";
+import { and, eq, gt, lt, sql } from "drizzle-orm";
 import { sema, veritabani } from "../db/baglanti";
 
 /**
@@ -20,6 +20,17 @@ export async function izinVarMi(anahtar: string, sinir: number, sureSn: number):
     })
     .returning({ sayi: sema.sayaclar.sayi });
   return (satir?.sayi ?? 1) <= sinir;
+}
+
+/** Saymadan bakar. */
+export async function sayacDegeri(anahtar: string): Promise<number> {
+  const db = await veritabani();
+  const s = sema.sayaclar;
+  const [satir] = await db
+    .select({ sayi: s.sayi })
+    .from(s)
+    .where(and(eq(s.anahtar, anahtar), gt(s.bitis, sql`now()`)));
+  return satir?.sayi ?? 0;
 }
 
 export async function sayaciSil(anahtar: string): Promise<void> {

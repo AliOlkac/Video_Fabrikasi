@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, gte, inArray, lte, ne, or, sql } from "drizzle-orm";
 import { ayarOku } from "./ayarlar";
+import { dilKodu } from "./dil";
 import { sema, veritabani, type Islem } from "./db/baglanti";
 import type { Hedef, HedefDurumu, Marka, Paylasim, PaylasimDurumu, Video } from "./db/sema";
 import { hesaplariGetir, type HesapGorunum } from "./hesaplar";
@@ -166,8 +167,8 @@ const ILGILI_AYARLAR: Record<HesapGorunum["platform"], (keyof HedefAyarlari)[]> 
 };
 
 function ayarlariKur(hesap: HesapGorunum, marka: Marka | undefined, ...katmanlar: (HedefAyarlari | undefined)[]): HedefAyarlari {
-  // Rehberdeki dil serbest yazılabilir; YouTube yalnızca "tr" gibi kodları kabul eder.
-  const dil = /^[a-z]{2,3}$/.test(marka?.rehber.dil ?? "") ? { dil: marka!.rehber.dil } : undefined;
+  const kod = dilKodu(marka?.rehber.dil ?? "");
+  const dil = kod ? { dil: kod } : undefined;
   const hepsi = Object.assign({}, TEMEL_AYARLAR[hesap.platform], dil, marka?.varsayilan[hesap.platform], ...katmanlar) as HedefAyarlari;
   return Object.fromEntries(ILGILI_AYARLAR[hesap.platform].filter((k) => hepsi[k] !== undefined).map((k) => [k, hepsi[k]]));
 }

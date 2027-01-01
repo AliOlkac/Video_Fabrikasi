@@ -4,21 +4,27 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { guvenliYol, istekAdresi, panelAdresi } from "@/lib/adres";
 import { alan, type EylemSonucu } from "@/lib/eylem";
-import { izinVarMi, sayaciSil } from "@/lib/guvenlik/sayac";
+import { izinVarMi, sayacDegeri, sayaciSil } from "@/lib/guvenlik/sayac";
 import { OTURUM_CEREZI, oturumUret, sifreDogruMu } from "@/lib/guvenlik/oturum";
 import { ozet } from "@/lib/guvenlik/sifreleme";
 import { gosterilecekHata, IsKurali } from "@/lib/hata";
 
 const SURE_SN = 15 * 60;
+const HEPSI = "giris:hepsi";
 
 export async function girisYap(form: FormData): Promise<EylemSonucu> {
   try {
     const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() ?? "bilinmiyor";
     const anahtar = `giris:${ozet(ip)}`;
-    if (!(await izinVarMi(anahtar, 10, SURE_SN)) || !(await izinVarMi("giris:hepsi", 300, SURE_SN))) {
+    // Çok yerden birden deneniyorsa herkesin hakkı azalır ama kapı kapanmaz: yabancılar sahibini dışarıda tutamasın.
+    const hak = (await sayacDegeri(HEPSI)) >= 300 ? 3 : 10;
+    if (!(await izinVarMi(anahtar, hak, SURE_SN))) {
       throw new IsKurali("Çok fazla deneme yapıldı. 15 dakika sonra yeniden dene.");
     }
-    if (!sifreDogruMu(alan(form, "sifre"))) throw new IsKurali("Şifre yanlış. Vercel'de PANEL_SIFRESI alanına yazdığın şifreyi gir.");
+    if (!sifreDogruMu(alan(form, "sifre"))) {
+      await izinVarMi(HEPSI, 300, SURE_SN);
+      throw new IsKurali("Şifre yanlış. Vercel'de PANEL_SIFRESI alanına yazdığın şifreyi gir.");
+    }
     await sayaciSil(anahtar);
     const { deger, sureSn } = oturumUret();
     (await cookies()).set(OTURUM_CEREZI, deger, {

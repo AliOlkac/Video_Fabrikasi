@@ -49,13 +49,12 @@ export default async function IzinSayfasi({ searchParams }: { searchParams: Prom
       </p>
       <Liste baslik="Yapabilecekleri" maddeler={CLAUDE_YAPABILIR} var />
       <Liste baslik="Yapamayacakları" maddeler={CLAUDE_YAPAMAZ} />
-      {yerel && (
-        <div className="mt-6">
-          <Uyari ton="uyari" baslik="Bu istek bu bilgisayardaki bir programdan geldi">
-            Claude Code&apos;da bağlantıyı az önce sen başlattıysan izin ver. Başlatmadıysan vazgeç.
-          </Uyari>
-        </div>
-      )}
+      <div className="mt-6">
+        <Uyari ton="uyari" baslik="Bağlantıyı az önce sen başlattıysan izin ver">
+          {yerel ? "Bu istek bu bilgisayardaki bir programdan geldi. " : ""}
+          Sana gönderilen bir bağlantıya tıklayarak geldiysen vazgeç; başkası paneline bağlanmaya çalışıyor olabilir.
+        </Uyari>
+      </div>
       <EylemFormu eylem={karariBildir} gizli={{ talep: talebiMuhurle(talep) }} className="mt-7">
         <div className="flex flex-wrap gap-2.5">
           <GonderDugmesi name="karar" value="izin" bekleyen="Bağlanıyor" className="flex-1 basis-[200px]">

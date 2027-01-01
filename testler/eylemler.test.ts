@@ -166,6 +166,20 @@ describe("giriş", () => {
     await expect(giris.girisYap(form({ sifre: "deneme-sifresi-1" }))).rejects.toThrow("yönlendi: /");
   });
 
+  it("yabancılar çok yerden deneyince sahibinin hakkı azalır ama kapı kapanmaz", async () => {
+    for (let i = 0; i < 300; i++) {
+      istek.basliklar["x-forwarded-for"] = `9.9.${Math.floor(i / 10)}.1`;
+      await giris.girisYap(form({ sifre: "yanlis" }));
+    }
+    istek.basliklar["x-forwarded-for"] = "5.6.7.8";
+    for (let i = 0; i < 2; i++) expect(await olmadi(giris.girisYap(form({ sifre: "yanlis" })))).toMatch(/Şifre yanlış/);
+    await expect(giris.girisYap(form({ sifre: "deneme-sifresi-1" }))).rejects.toThrow("yönlendi: /");
+    istek.cerezler.clear();
+    istek.basliklar["x-forwarded-for"] = "6.6.6.6";
+    for (let i = 0; i < 3; i++) await olmadi(giris.girisYap(form({ sifre: "yanlis" })));
+    expect(await olmadi(giris.girisYap(form({ sifre: "deneme-sifresi-1" })))).toMatch(/Çok fazla deneme/);
+  });
+
   it("çıkış çerezi siler", async () => {
     girisli();
     await giris.cikisYap();

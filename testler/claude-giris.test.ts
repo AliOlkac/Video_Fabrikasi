@@ -458,6 +458,28 @@ describe("kendini kaydetme", () => {
     expect((await fetch(`${panel.kok}/oauth/kayit`, { method: "POST", body: "{bozuk" })).status).toBe(400);
   });
 
+  it("büyük gövde, uzunluğunu söylemese de geri çevrilir; uzun dönüş adresi kabul edilmez", async () => {
+    const dolgu = new TextEncoder().encode("a".repeat(5_000));
+    let kalan = 400;
+    const govde = new ReadableStream({ pull: (c) => (kalan-- ? c.enqueue(dolgu) : c.close()) });
+    const y = await fetch(`${panel.kok}/oauth/kayit`, { method: "POST", body: govde, duplex: "half" } as RequestInit).catch(() => null);
+    if (y) expect(y.status).toBe(413);
+    expect((await kaydet({ redirect_uris: [`http://localhost/${"a".repeat(300)}`] })).status).toBe(400);
+    expect(await (await veritabani()).$count(sema.mcpIstemciler)).toBe(0);
+  });
+
+  it("hiç bağlanmamış kayıtların yalnızca son 500'ü tutulur", async () => {
+    const db = await veritabani();
+    await db
+      .insert(sema.mcpIstemciler)
+      .values(Array.from({ length: 510 }, (_, i) => ({ id: `ist_${i}`, ad: "x", yonlendirmeler: [CLAUDE_DONUSU], tur: "kayit" as const, olusturuldu: new Date(Date.now() - (1000 - i) * 1000) })));
+    const yeni = ((await (await kaydet({ redirect_uris: [CLAUDE_DONUSU] })).json()) as { client_id: string }).client_id;
+    const kalan = (await db.select({ id: sema.mcpIstemciler.id }).from(sema.mcpIstemciler)).map((x) => x.id);
+    expect(kalan).toHaveLength(500);
+    expect(kalan).toContain(yeni);
+    expect(kalan).not.toContain("ist_0");
+  });
+
   it("aynı yerden saatte en çok 30 kayıt", async () => {
     for (let i = 0; i < 30; i++) expect((await kaydet({ redirect_uris: [CLAUDE_DONUSU] })).status).toBe(201);
     expect((await kaydet({ redirect_uris: [CLAUDE_DONUSU] })).status).toBe(429);

@@ -140,7 +140,7 @@ export default async function HesapSayfasi({ params }: { params: Promise<{ id: s
           <Etiket id="marka" yardim="Claude metinleri bu markanın diline ve kurallarına göre yazar. Onay kuralı da markadan gelir.">
             Marka
           </Etiket>
-          <MarkaSecimi id="marka" markalar={markalar.map(({ id, ad }) => ({ id, ad }))} varsayilan={h.markaId ?? ""} oneri={h.ad} />
+          <MarkaSecimi id="marka" markalar={markalar.map(({ id, ad, onayGerekli }) => ({ id, ad, onayGerekli }))} varsayilan={h.markaId ?? ""} oneri={h.ad} />
           <GonderDugmesi className="mt-4" kucuk bekleyen="Kaydediliyor">
             Kaydet
           </GonderDugmesi>
@@ -214,7 +214,7 @@ function yetenekleri(h: HesapGorunum): { ad: string; var: boolean }[] {
   switch (h.platform) {
     case "youtube":
       return [
-        { ad: "Video yükleme ve kapak koyma", var: true },
+        { ad: "Video yükleme", var: true },
         { ad: "İzlenme ve beğeni sayılarını görme", var: true },
       ];
     case "tiktok":

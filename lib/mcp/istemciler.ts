@@ -1,4 +1,4 @@
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
 import { sema, veritabani } from "../db/baglanti";
 import { guvenliGet } from "../guvenlik/guvenli-indir";
 import { hataMetni } from "../hata";
@@ -37,7 +37,7 @@ function yerelAdres(adres: string): URL | null {
 export const yerelMi = (adres: string): boolean => yerelAdres(adres) !== null;
 
 /** Kaydedilebilecek dönüş adresi: Claude ya da bu bilgisayar */
-export const donusKabulEdilirMi = (adres: string): boolean => CLAUDE_DONUSLERI.has(adres) || yerelMi(adres);
+export const donusKabulEdilirMi = (adres: string): boolean => adres.length <= 300 && (CLAUDE_DONUSLERI.has(adres) || yerelMi(adres));
 
 /** Harfi harfine aynı olmalı. Yalnızca bu bilgisayardaki adreste kapı numarası her seferinde değişebilir. */
 export function donusUygunMu(istenen: string, kayitli: readonly string[]): boolean {
@@ -116,6 +116,9 @@ export async function istemciBul(id: string): Promise<Istemci | null> {
   return i ?? null;
 }
 
+/** Hiç bağlantı kurmamış kayıtlardan en çok bu kadarı tutulur; kayıt kapısı girişsiz herkese açıktır. */
+const EN_COK_BOS_KAYIT = 500;
+
 /** Kendini kaydeden istemci (Dynamic Client Registration). Kabul edilmeyen adres varsa null. */
 export async function istemciKaydet(y: { ad: unknown; donusler: unknown }): Promise<Istemci | null> {
   const donusler = Array.isArray(y.donusler) ? y.donusler : [];
@@ -123,5 +126,11 @@ export async function istemciKaydet(y: { ad: unknown; donusler: unknown }): Prom
   const istemci = { id: yeniKimlik("ist"), ad: adiDuzenle(y.ad), yonlendirmeler: donusler };
   const db = await veritabani();
   await db.insert(sema.mcpIstemciler).values({ ...istemci, tur: "kayit" });
+  await db.execute(sql`
+    delete from mcp_istemciler where id in (
+      select i.id from mcp_istemciler i
+      where i.tur = 'kayit' and not exists (select 1 from mcp_jetonlar j where j.istemci_id = i.id)
+      order by i.olusturuldu desc, i.id offset ${EN_COK_BOS_KAYIT}
+    )`);
   return istemci;
 }

@@ -45,7 +45,7 @@ export default async function ElleEkleSayfasi({ searchParams }: { searchParams: 
             <Etiket id="marka" yardim="Claude metinleri bu markanın diliyle yazar.">
               Marka
             </Etiket>
-            <MarkaSecimi id="marka" markalar={markalar.map(({ id, ad }) => ({ id, ad }))} varsayilan={varsayilan} />
+            <MarkaSecimi id="marka" markalar={markalar.map(({ id, ad, onayGerekli }) => ({ id, ad, onayGerekli }))} varsayilan={varsayilan} />
           </div>
           <GonderDugmesi bekleyen="Ekleniyor">Hesabı ekle</GonderDugmesi>
         </EylemFormu>

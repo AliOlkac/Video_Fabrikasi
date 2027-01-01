@@ -97,6 +97,28 @@ export async function depoKullanimi(): Promise<DepoKullanimi> {
   return doluluk(await veritabani(), await depoSiniri());
 }
 
+/** Vercel'in ücretsiz planında depodan ayda indirilebilecek miktar: https://vercel.com/docs/vercel-blob/usage-and-pricing */
+export const UCRETSIZ_INDIRME = 10 * GB;
+
+/**
+ * Son 30 günde depodan yaklaşık ne kadar indirildi? Panelin kendisinin yayınladığı
+ * her hesap dosyayı bir kez okur. İzlemeler ve elle indirmeler ölçülemez, sayıya katılmaz.
+ * Ücretli planda sınır farklı olduğu için null döner.
+ */
+export async function aylikIndirme(): Promise<number | null> {
+  if ((await ayarOku("depoSiniriGb")) !== 1) return null;
+  const db = await veritabani();
+  const { hedefler: h, paylasimlar: p, videolar: v, hesaplar } = sema;
+  const [s] = await db
+    .select({ bayt: sql<string>`coalesce(sum(${v.boyut}), 0)` })
+    .from(h)
+    .innerJoin(p, eq(p.id, h.paylasimId))
+    .innerJoin(v, eq(v.id, p.videoId))
+    .innerJoin(hesaplar, eq(hesaplar.id, h.hesapId))
+    .where(and(eq(hesaplar.baglantiTuru, "api"), sql`${h.basladi} > now() - interval '30 days'`));
+  return Number(s?.bayt ?? 0);
+}
+
 const depoSiniri = async () => (await ayarOku("depoSiniriGb")) * GB;
 
 async function doluluk(db: Pick<Islem, "select">, sinir: number): Promise<DepoKullanimi> {

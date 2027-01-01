@@ -7,8 +7,8 @@ Paneli kendi Vercel hesabında canlıya almak için gereken her şey burada. Kod
 - Bu deponun bulunduğu GitHub hesabın
 - Vercel hesabı (ücretsiz Hobby planı yeter, GitHub hesabınla girebilirsin)
 - Claude hesabın
-- YouTube kanalını yöneten Google hesabı
-- Instagram ve Facebook için sayfalarını yöneten Facebook hesabı
+- YouTube kanalını yöneten Google hesabı (iki adımlı doğrulama açık olmalı, Google uygulama açarken bunu istiyor)
+- Instagram ve Facebook için sayfalarını yöneten Facebook hesabı. Meta ilk seferde seni geliştirici olarak kaydeder ve telefonunu doğrular; ücretsizdir.
 
 ---
 
@@ -48,7 +48,9 @@ Vercel'de **Settings > Environment Variables** sayfasını aç ve şu ikisini ek
 | `PANEL_SIFRESI` | Panele girerken yazacağın şifre. En az 10 karakter.                                                           |
 | `GIZLI_ANAHTAR` | En az 32 karakterlik rastgele bir metin. Panelin açılış sayfasındaki **Benim için üret** düğmesi hazır verir. |
 
-`GIZLI_ANAHTAR` hesaplarının izinlerini şifreler. Bir yere kaydet ve sonra değiştirme. Değişirse bütün hesaplarını yeniden bağlaman gerekir.
+`GIZLI_ANAHTAR` hesaplarının izinlerini şifreler. **Şifre yöneticine kaydet ve bir daha değiştirme.** Değişirse panel izinleri açamaz: platform bilgilerini yeniden girmen ve YouTube, Instagram, Facebook hesaplarını yeniden bağlaman gerekir. Videoların ve paylaşımların durur.
+
+İstersen `CRON_SECRET` adında üçüncü bir rastgele metin de ekleyebilirsin. Günlük kontrol adresini yabancıların çağırmasını önler; eklemesen de panel çalışır.
 
 Son olarak **Deployments** sayfasında en üstteki kurulumun yanındaki üç noktaya bas ve **Redeploy** de. Yeni ayarlar ancak bundan sonra geçerli olur.
 
@@ -58,20 +60,22 @@ Panelin adresi, proje sayfasında **Domains** altında yazan kısa `….vercel.a
 
 - Telefonunda tarayıcı menüsünden **Ana ekrana ekle** dersen uygulama gibi açılır.
 - Rastgele harfler içeren uzun adresler tek bir kuruluma aittir ve Vercel girişi ister. Onları kullanma.
+- **Ayarlar** sayfasındaki **Gizlilik sayfasındaki bilgilerin** bölümüne adını ve e-posta adresini yaz. Google ve Meta, herkese açık gizlilik sayfanda bir iletişim bilgisi görmek istiyor.
 - Kendi alan adını kullanacaksan **hesaplarını bağlamadan önce** ekle (**Settings > Domains**), panele o adresten gir ve **Ayarlar > Panel** bölümündeki adresi de onunla değiştir. Adres sonradan değişirse Google'daki, Meta'daki ve Claude'daki adresleri de yenilemen gerekir.
 
 ## 5. Hesaplarını ekle
 
 Panelde **Hesaplar** sayfasını aç ve platformu seç. Panel seni o platformun adımlarına götürür. Kopyalanacak her değerin yanında kopyalama düğmesi var.
 
-| Platform              | Bir kez yapılacak                                       | Yayın nasıl çıkar                                                               |
-| --------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| TikTok                | Yok. Kullanıcı adını yaz.                               | Saati gelince video ve metin önüne gelir, TikTok uygulamasından sen paylaşırsın |
-| YouTube               | Google'da ücretsiz bir uygulama açmak                   | Kendiliğinden                                                                   |
-| Instagram ve Facebook | Meta'da ücretsiz bir uygulama açmak (ikisini de kapsar) | Kendiliğinden                                                                   |
+| Platform              | Bir kez yapılacak                                       | Yayın nasıl çıkar                                                                       |
+| --------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| TikTok                | Yok. Kullanıcı adını yaz.                               | Saati gelince video ve metin Masa'da seni bekler, TikTok uygulamasından sen paylaşırsın |
+| YouTube               | Google'da ücretsiz bir uygulama açmak                   | Kendiliğinden                                                                           |
+| Instagram ve Facebook | Meta'da ücretsiz bir uygulama açmak (ikisini de kapsar) | Kendiliğinden                                                                           |
 
 Bilmen iyi olur:
 
+- Panel telefonuna bildirim göndermez. Onay bekleyenleri ve sıradaki işleri görmek için paneli açman gerekir.
 - Kurulum platform başına bir kezdir. İkinci ve üçüncü kanalı eklemek yalnızca izin vermek ya da listeden seçmektir.
 - Kurulumda takılırsan hesabı **kullanıcı adıyla** ekleyip hemen çalışmaya başla. Kurulumu bitirip aynı hesabı bağladığında kayıt kendiliğinden otomatiğe döner.
 - Kişisel Facebook profiline ve kişisel Instagram hesabına dışarıdan yayın yapılamaz. Facebook'ta sayfa, Instagram'da profesyonel hesap gerekir.
@@ -103,7 +107,8 @@ Her platformda ilk yayını kısa bir videoyla dene. Çıkınca bağlantısını
 
 **Vercel'in ücretsiz planı**
 
-- Video deposu 1 GB, aylık indirme 10 GB. Sınır aşılırsa Vercel depoyu 30 gün kapatıyor. Panel bu yüzden her yerde yayınlanmış videoların dosyasını 7 gün sonra siler. Süreyi **Ayarlar**'dan değiştirebilirsin, doluluk da orada görünür.
+- Video deposu 1 GB, aylık indirme 10 GB. Sınırlardan biri aşılırsa Vercel depoyu 30 gün kapatıyor ve dosya silmek bunu açmıyor. Panel bu yüzden sığmayan videoyu almaz, her yerde yayınlanmış videoların dosyasını da 7 gün sonra siler.
+- Her yayın videoyu depodan bir kez okur: 50 MB'lık video üç hesapta çıkarsa 150 MB eder. Panel bunun toplamını **Ayarlar > Video deposu** bölümünde gösterir ve 7 GB'ı geçince Masa'da uyarır. Panelde izlediğin videolar da Vercel'in sayısına eklenir ama panel onları ölçemez.
 - Ücretsiz plan kişisel ve ticari olmayan kullanım içindir. Panelden para kazanmaya başlarsan Pro plana (aylık 20 dolar) geçmen gerekir.
 
 **Platformlar**
@@ -116,17 +121,18 @@ Her platformda ilk yayını kısa bir videoyla dene. Çıkınca bağlantısını
 
 Önce panelde **Kurulum** sayfasına bak. Eksik olanın yanında ne yapacağın yazar.
 
-| Ne oluyor?                                  | Ne yapmalı?                                                                                                                                                                               |
-| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| "Kurulum bitmek üzere" yazıyor              | Listelenen eksikleri ekle, sonra **Redeploy** de. Redeploy yapılmadan yeni ayarlar görülmez.                                                                                              |
-| Panel yerine Vercel girişi açılıyor         | Uzun, geçici adresi açmışsındır. **Domains** altındaki kısa adresi kullan. Kısa adreste de oluyorsa **Settings > Deployment Protection** bölümünde **Standard Protection** seçili olmalı. |
-| Google "redirect_uri_mismatch" diyor        | Google'daki **Authorized redirect URI** paneldekiyle harfi harfine aynı değil. **Kurulum > YouTube** sayfasındaki adresi yeniden kopyala.                                                 |
-| YouTube izni her hafta düşüyor              | Google uygulaman deneme durumunda kalmış. **Kurulum > YouTube**, 5. adım.                                                                                                                 |
-| Claude panele bağlanamıyor                  | Adres kısa panel adresi olmalı ve sonunda `/mcp` bulunmalı. Adres yanlışsa bağlantıyı Claude'dan silip yeniden ekle; sonradan düzeltilemiyor.                                             |
-| Claude her işlemde izin istiyor             | Claude'da **Customize > Connectors > Video Fabrikası > Permissions** bölümünde araçları **Always allow** yap. Yayın yine senin onayına bağlı kalır.                                       |
-| Claude hazırladığı videoyu panele koyamıyor | Panelde **Claude** sayfasındaki "Claude kendi hazırladığı videoyu yükleyemiyorsa" bölümüne bak. O olmazsa videoyu **Videolar** sayfasından sen yükle, gerisini Claude yapar.              |
-| Saati geldi, yayın çıkmadı                  | Paylaşımı aç, nedeni orada yazar. Her paylaşımda oluyorsa **Kurulum** sayfasındaki "Zamanlı yayın" satırına bak.                                                                          |
-| Şifreni unuttun                             | Vercel'de `PANEL_SIFRESI` değerini değiştir, **Redeploy** de. Bütün cihazlarda yeniden giriş istenir, hesapların ve Claude bağlantın yerinde kalır.                                       |
+| Ne oluyor?                                  | Ne yapmalı?                                                                                                                                                                                                                                                                                                            |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "Kurulum bitmek üzere" yazıyor              | Listelenen eksikleri ekle, sonra **Redeploy** de. Redeploy yapılmadan yeni ayarlar görülmez.                                                                                                                                                                                                                           |
+| Panel yerine Vercel girişi açılıyor         | Uzun, geçici adresi açmışsındır. **Domains** altındaki kısa adresi kullan. Kısa adreste de oluyorsa **Settings > Deployment Protection** bölümünde **Standard Protection** seçili olmalı.                                                                                                                              |
+| Google "redirect_uri_mismatch" diyor        | Google'daki **Authorized redirect URI** paneldekiyle harfi harfine aynı değil. **Kurulum > YouTube** sayfasındaki adresi yeniden kopyala.                                                                                                                                                                              |
+| YouTube izni her hafta düşüyor              | Google uygulaman deneme durumunda kalmış. Google'da **Publish app** de (**Kurulum > YouTube**, 5. adım), sonra kanalı panelden bir kez yeniden bağla.                                                                                                                                                                  |
+| Claude panele bağlanamıyor                  | Adres kısa panel adresi olmalı ve sonunda `/mcp` bulunmalı. Adres yanlışsa bağlantıyı Claude'dan silip yeniden ekle; sonradan düzeltilemiyor.                                                                                                                                                                          |
+| Claude her işlemde izin istiyor             | Claude'da **Customize > Connectors > Video Fabrikası > Permissions** bölümünde araçları **Always allow** yap. Yayın yine senin onayına bağlı kalır.                                                                                                                                                                    |
+| Claude hazırladığı videoyu panele koyamıyor | Panelde **Claude** sayfasındaki "Claude kendi hazırladığı videoyu yükleyemiyorsa" bölümüne bak. O olmazsa videoyu **Videolar** sayfasından sen yükle, gerisini Claude yapar.                                                                                                                                           |
+| Saati geldi, yayın çıkmadı                  | Paylaşımı aç, nedeni orada yazar. Her paylaşımda oluyorsa **Kurulum** sayfasındaki "Zamanlı yayın" satırına bak: Vercel'de **Settings > Environment Variables** altında **Enable access to System Environment Variables** (bazı hesaplarda adı **Automatically expose System Environment Variables**) işaretli olmalı. |
+| "Çok fazla deneme yapıldı" yazıyor          | 15 dakika bekle. Şifreni hatırlamıyorsan alttaki satıra bak.                                                                                                                                                                                                                                                           |
+| Şifreni unuttun                             | Vercel'de `PANEL_SIFRESI` değerini değiştir, **Redeploy** de. Bütün cihazlarda yeniden giriş istenir, hesapların ve Claude bağlantın yerinde kalır.                                                                                                                                                                    |
 
 ## Güncelleme
 

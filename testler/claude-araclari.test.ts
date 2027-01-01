@@ -414,6 +414,64 @@ describe("yayın sonrası", () => {
     expect(baslat).not.toHaveBeenCalled();
   });
 
+  it("platformun kendi sözlerini ve yayındaki uyarıyı da gösterir", async () => {
+    const id = await yayinlanmis("hata", { hata: "Video kabul edilmedi.", hataTeknik: "unsupported codec" });
+    expect(await basarili("paylasim_durumu", { paylasim: id })).toMatch(/Platformun yanıtı \(bilgi amaçlı\): unsupported codec/);
+    await yayinlanmis("yayinda", { uyari: "Video gizli yüklendi." });
+    expect(await basarili("panel_durumu")).toMatch(/DİKKAT İSTEYEN[\s\S]*Yayında\. Video gizli yüklendi\./);
+  });
+
+  it("geçmiş bir ayı tarihle sorar; tek bir video bile toplam dışında kalmaz", async () => {
+    const db = await veritabani();
+    const v = await videoKoy(dunya);
+    const gun = (g: number) => new Date(Date.UTC(2026, 10, g, 12));
+    await db.insert(sema.paylasimlar).values(
+      Array.from({ length: 350 }, (_, i) => ({
+        id: `pay_g${i}`,
+        videoId: v.id,
+        markaId: marka.id,
+        durum: "onaylandi" as const,
+        olusturan: "claude" as const,
+        ad: `Kasım ${i}`,
+        zaman: gun(1 + (i % 30)),
+      })),
+    );
+    await db.insert(sema.hedefler).values(
+      Array.from({ length: 350 }, (_, i) => ({
+        id: `hdf_g${i}`,
+        paylasimId: `pay_g${i}`,
+        hesapId: hesap.youtube.id,
+        platform: "youtube" as const,
+        baslik: `Kasım ${i}`,
+        durum: "yayinda" as const,
+        bitti: gun(1 + (i % 30)),
+        istatistik: { izlenme: i + 1 },
+        istatistikZamani: gun(30),
+      })),
+    );
+    await yayinlanmis("yayinda", { baslik: "Bugünkü", istatistik: { izlenme: 9 }, istatistikZamani: new Date() });
+    const kasim = await basarili("istatistikler", { baslangic: "2026-11-01", bitis: "2026-11-30" });
+    expect(kasim).toMatch(/350 yayın/);
+    expect(kasim).toMatch(/Deneme youtube \| 350 \| 61\.425 \| 0 \| 0/);
+    expect(kasim).toMatch(/350 yayından ilk 40/);
+    expect(kasim).toMatch(/Sayılar en son 30 Kasım/);
+    expect(kasim).not.toMatch(/Bugünkü/);
+    expect(await hatali("istatistikler", { gun: 7, baslangic: "2026-11-01" })).toMatch(/birini seç/);
+    expect(await hatali("istatistikler", { baslangic: "2026-11-05", bitis: "2026-11-01" })).toMatch(/önce olmalı/);
+    // Rehberdeki örnekler en yenilerden değil, bütün geçmişten seçilir.
+    expect(await basarili("marka_rehberi", { marka: marka.id })).toMatch(/en çok izlenenler\n- YouTube, 350 izlenme: Kasım 349/);
+  });
+
+  it("hesap adıyla da süzülür; tanınmayan hesap ya da video sessizce boş dönmez", async () => {
+    const id = await yayinlanmis("yayinda", { istatistik: { izlenme: 5 }, istatistikZamani: new Date() });
+    for (const ad of ["YouTube", "youtube", hesap.youtube.ad, hesap.youtube.id]) expect(await basarili("istatistikler", { hesap: ad }), ad).toMatch(/1 yayın/);
+    expect(await basarili("paylasimlari_listele", { hesap: "YouTube" })).toContain(id);
+    for (const arac of ["istatistikler", "paylasimlari_listele"]) expect(await hatali(arac, { hesap: "Twitter" })).toMatch(/bir hesap yok[\s\S]*hes_/);
+    expect(await hatali("paylasimlari_listele", { video: "vid_yok" })).toMatch(/bir video yok/);
+    await hesapKoy("youtube", { hariciKimlik: "UCiki", ad: "İkinci kanal" });
+    expect(await hatali("istatistikler", { hesap: "YouTube" })).toMatch(/birden çok hesaba uyuyor[\s\S]*İkinci kanal/);
+  });
+
   it("istatistikleri toplar, en çok izleneni öne alır, rehberde örnek gösterir", async () => {
     const az = await yayinlanmis("yayinda", { baslik: "Az izlenen", baglanti: "https://youtu.be/1", istatistik: { izlenme: 120, begeni: 3, yorum: 0 }, istatistikZamani: new Date() });
     const cok = await yayinlanmis("yayinda", { baslik: "Çok izlenen", baglanti: "https://youtu.be/2", istatistik: { izlenme: 15_400, begeni: 900, yorum: 40 }, istatistikZamani: new Date() });
@@ -423,6 +481,22 @@ describe("yayın sonrası", () => {
     expect(metin.indexOf(cok)).toBeLessThan(metin.indexOf(az));
     expect(await basarili("marka_rehberi", { marka: "Kıvılcım" })).toMatch(/en çok izlenenler[\s\S]*15\.400 izlenme: Çok izlenen/);
     expect(await basarili("istatistikler", { hesap: hesap.facebook.id })).toMatch(/yayınlanmış video yok/);
+  });
+});
+
+describe("marka, dil ve hesap adı", () => {
+  it("var olan markanın adı değişmez, dil koda çevrilir", async () => {
+    expect(await hatali("marka_kaydet", { marka: "Kıvılcım", ad: "Bilim Kutusu" })).toMatch(/yalnızca yönetici/);
+    expect(await basarili("marka_kaydet", { marka: "Kıvılcım", ad: "Kıvılcım", dil: "en-US" })).toMatch(/Dil: en$/m);
+    expect(await basarili("marka_kaydet", { marka: "Kıvılcım", dil: "Türkçe" })).toMatch(/Dil: tr$/m);
+    expect(await basarili("marka_kaydet", { marka: "Kıvılcım", dil: "İngilizce" })).toMatch(/Dil: en$/m);
+    expect(await hatali("marka_kaydet", { marka: "Kıvılcım", dil: "klingonca" })).toMatch(/dil olarak anlaşılmadı/);
+    const v = await videoKoy(dunya);
+    const h = { hesap: "YouTube", baslik: "Title", aciklama: "a" };
+    const yanit = await basarili("paylasim_hazirla", { video: v.id, hedefler: [h] });
+    expect(yanit).toMatch(/dili en/);
+    expect(await basarili("paylasim_guncelle", { paylasim: no(yanit, "pay"), surum: 1, hedefler: [{ ...h, ayarlar: { dil: "German" } }] })).toMatch(/dili de/);
+    expect(await hatali("paylasim_guncelle", { paylasim: no(yanit, "pay"), surum: 2, cikar: ["Facebok"] })).toMatch(/bir hesap yok/);
   });
 });
 
@@ -503,6 +577,7 @@ describe("boş ve kalabalık panel", () => {
       expect(metin.length, ad).toBeLessThan(50_000);
       expect(Date.now() - bas, ad).toBeLessThan(5_000);
     }
+    expect(await basarili("panel_durumu")).toMatch(/ONAY BEKLEYEN \(200; ilk 25 tanesi/);
     expect(await basarili("videolari_listele")).toMatch(/sayfa 1\/7/);
     expect(await basarili("videolari_listele", { sayfa: 7 })).toMatch(/sayfa 7\/7/);
     expect(await basarili("videolari_listele", { sayfa: 8 })).toMatch(/Bu sayfada video yok/);

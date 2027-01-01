@@ -1,6 +1,6 @@
 import { TriangleAlert } from "lucide-react";
 import { boyutMetni, MB } from "@/lib/boyut";
-import type { DepoKullanimi } from "@/lib/videolar";
+import { UCRETSIZ_INDIRME, type DepoKullanimi } from "@/lib/videolar";
 
 const RENK = {
   bos: { dolu: "var(--mavi)", iz: "var(--mavi-zemin)" },
@@ -9,7 +9,7 @@ const RENK = {
 };
 
 /** Video deposunun ne kadarı dolu? Dolmaya yaklaşınca rengi ve yazısı değişir. */
-export function DepoGostergesi({ depo }: { depo: DepoKullanimi }) {
+export function DepoGostergesi({ depo, indirme }: { depo: DepoKullanimi; indirme: number | null }) {
   const oran = Math.min(1, depo.bayt / depo.sinir);
   const hal = oran >= 0.95 ? "dolu" : oran >= 0.8 ? "dikkat" : "bos";
   const { dolu, iz } = RENK[hal];
@@ -38,6 +38,11 @@ export function DepoGostergesi({ depo }: { depo: DepoKullanimi }) {
         <p className="mt-3 flex items-start gap-2 font-semibold">
           <TriangleAlert aria-hidden className={`mt-0.5 size-5 shrink-0 ${hal === "dolu" ? "text-kirmizi" : "text-kehribar"}`} />
           {hal === "dolu" ? "Depo doldu. Yeni video yükleyebilmek için eski videoları sil." : "Depo dolmak üzere."}
+        </p>
+      )}
+      {indirme !== null && (
+        <p className="mt-3 text-kucuk text-ikincil">
+          Yayınlar için son 30 günde depodan yaklaşık {boyutMetni(indirme)} indirildi. Ücretsiz planda aylık sınır {boyutMetni(UCRETSIZ_INDIRME)}; videoları panelde izlemek de buna eklenir.
         </p>
       )}
     </div>

@@ -136,6 +136,9 @@ export default async function ClaudeSayfasi() {
               Claude dosyaları kapalı bir alanda hazırlar. Claude&apos;da <Yazi>Settings</Yazi> &gt; <Yazi>Capabilities</Yazi> altında <Yazi>Use the internet while making files</Yazi> ayarını aç,{" "}
               <Yazi>Allowed websites</Yazi> listesine <b>vercel.com</b> ekle. Bu liste ücretsiz planda yok; o durumda videoyu indirip panele kendin yükle, gerisini Claude yapar.
             </p>
+            <p>
+              Claude Code&apos;un bulut oturumunda ayarın yeri başka: ortamın ayarlarında <Yazi>Network access</Yazi> altındaki <Yazi>Allowed domains</Yazi> listesine <b>vercel.com</b> ekle.
+            </p>
           </Acilir>
           <Acilir baslik="Claude yeni bir aracı görmüyorsa">
             <p>
@@ -144,7 +147,7 @@ export default async function ClaudeSayfasi() {
           </Acilir>
           <Acilir baslik="Claude Code'da kullanmak">
             <p>Bilgisayarında şu komutu çalıştır, sonra Claude Code içinde /mcp yazıp bağlan:</p>
-            <KopyaSatiri ad="Terminal" deger={`claude mcp add --transport http video-fabrikasi ${mcp}`} />
+            <KopyaSatiri ad="Terminal" deger={`claude mcp add --scope user --transport http video-fabrikasi ${mcp}`} />
           </Acilir>
           <Acilir baslik="Anahtarla bağlamak">
             <p>Tarayıcı açamayan bir ortamdan, örneğin zamanlanmış bir görevden bağlanmak için. Anahtarı bilen herkes paneli Claude gibi kullanabilir; kimseyle paylaşma.</p>

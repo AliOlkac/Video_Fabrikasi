@@ -170,6 +170,25 @@ describe("depo sınırı", () => {
   });
 });
 
+describe("aylık indirme", () => {
+  it("panelin kendi yayınladığı her hesap dosyayı bir kez okur; elle paylaşılan ve eski yayın sayılmaz", async () => {
+    const { aylikIndirme } = await import("@/lib/videolar");
+    const { ayarYaz } = await import("@/lib/ayarlar");
+    const db = await veritabani();
+    const v = await videoKoy(dunya);
+    await db.update(sema.videolar).set({ boyut: 50_000_000 }).where(eq(sema.videolar.id, v.id));
+    const hesaplar = [await hesapKoy("youtube"), await hesapKoy("facebook"), await hesapKoy("instagram"), await hesapKoy("tiktok")];
+    await db.update(sema.hesaplar).set({ baglantiTuru: "elle" }).where(eq(sema.hesaplar.id, hesaplar[3]!.id));
+    await db.insert(sema.paylasimlar).values({ id: "pay_ind", videoId: v.id, durum: "onaylandi", olusturan: "claude", ad: "x" });
+    const basladi = [new Date(), new Date(), new Date(Date.now() - 40 * 86_400_000), new Date()];
+    await db.insert(sema.hedefler).values(hesaplar.map((h, i) => ({ id: `hdf_i${i}`, paylasimId: "pay_ind", hesapId: h.id, platform: h.platform, durum: "yayinda" as const, basladi: basladi[i] })));
+    expect(await aylikIndirme()).toBe(100_000_000);
+    await ayarYaz("depoSiniriGb", 10);
+    expect(await aylikIndirme()).toBeNull();
+    await ayarYaz("depoSiniriGb", 1);
+  });
+});
+
 describe("depo arızası", () => {
   const arizala = (durum: number, code: string, message?: string) => dunya.ariza((i) => i.sunucu === "blob", "yanit", { durum, yanit: { error: { code, message } }, kac: 20 });
   afterEach(() => dunya.arizalariSil());

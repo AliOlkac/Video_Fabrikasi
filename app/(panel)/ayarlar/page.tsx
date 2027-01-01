@@ -11,7 +11,7 @@ import { panelAdresi } from "@/lib/adres";
 import { ayarOku } from "@/lib/ayarlar";
 import { hesaplariGetir } from "@/lib/hesaplar";
 import { markalariGetir } from "@/lib/markalar";
-import { depoKullanimi } from "@/lib/videolar";
+import { aylikIndirme, depoKullanimi } from "@/lib/videolar";
 import { yoneticiGerekli } from "@/lib/yonetici";
 import { CikisDugmesi } from "./cikis";
 import { depoyuKaydet, markayiEkle, paneliKaydet, sahibiKaydet, simdiTemizle } from "./eylemler";
@@ -21,10 +21,11 @@ export const metadata: Metadata = { title: "Ayarlar" };
 
 export default async function Ayarlar() {
   await yoneticiGerekli();
-  const [markalar, hesaplar, depo, depoSiniri, adres, dilim, temizlik, sahipAdi, sahipEposta] = await Promise.all([
+  const [markalar, hesaplar, depo, indirme, depoSiniri, adres, dilim, temizlik, sahipAdi, sahipEposta] = await Promise.all([
     markalariGetir(),
     hesaplariGetir(),
     depoKullanimi(),
+    aylikIndirme(),
     ayarOku("depoSiniriGb"),
     panelAdresi(),
     ayarOku("saatDilimi"),
@@ -73,7 +74,7 @@ export default async function Ayarlar() {
 
       <Bolum id="depo" baslik="Video deposu">
         <div className="kart p-5 sm:p-6">
-          <DepoGostergesi depo={depo} />
+          <DepoGostergesi depo={depo} indirme={indirme} />
           <EylemFormu key={`${gun}:${sinir}`} eylem={depoyuKaydet} className="mt-6 space-y-5 border-t border-cizgi pt-5">
             <div>
               <Etiket id="gun" yardim="Yalnızca her hesapta yayınlanmış videoların dosyası silinir. Paylaşım geçmişi ve platformlardaki videolar durur.">

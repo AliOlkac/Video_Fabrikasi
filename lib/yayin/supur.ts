@@ -208,7 +208,7 @@ async function temizle(): Promise<void> {
   await db.delete(sema.mcpJetonlar).where(or(lt(sema.mcpJetonlar.iptal, gunOnce(30)), lt(sema.mcpJetonlar.yenilemeBitis, gunOnce(7))));
   // Kendini kaydedip bağlantı kurmamış ya da bağlantısı silinmiş uygulamalar
   const i = sema.mcpIstemciler;
-  await db.delete(i).where(and(eq(i.tur, "kayit"), lt(i.olusturuldu, gunOnce(7)), sql`not exists (select 1 from mcp_jetonlar j where j.istemci_id = ${i.id})`));
+  await db.delete(i).where(and(eq(i.tur, "kayit"), lt(i.olusturuldu, gunOnce(1)), sql`not exists (select 1 from mcp_jetonlar j where j.istemci_id = ${i.id})`));
   await db.delete(sema.videolar).where(and(eq(sema.videolar.durum, "hata"), lt(sema.videolar.olusturuldu, gunOnce(7))));
   await db.delete(sema.olaylar).where(lt(sema.olaylar.zaman, gunOnce(180)));
 }

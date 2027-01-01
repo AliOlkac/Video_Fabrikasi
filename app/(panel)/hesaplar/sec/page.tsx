@@ -3,7 +3,7 @@ import Link from "next/link";
 import { dugmeSinifi, DugmeBag } from "@/bilesenler/dugme";
 import { EylemFormu, GonderDugmesi } from "@/bilesenler/eylem-formu";
 import { BosDurum, Etiket, SayfaBasligi, Uyari } from "@/bilesenler/parcalar";
-import { MarkaSecimi } from "@/bilesenler/marka-secimi";
+import { MarkaSecimi, type SecilecekMarka } from "@/bilesenler/marka-secimi";
 import { AdaySatiri, BuyukAday, type GorunenAday } from "@/bilesenler/aday";
 import { gosterilecekHata } from "@/lib/hata";
 import { hesaplariGetir, metaHesaplariniBul, secimiOku, type MetaListesi } from "@/lib/hesaplar";
@@ -23,7 +23,7 @@ export default async function HesapSecSayfasi({ searchParams }: { searchParams: 
   await yoneticiGerekli();
   const { secim, platform, marka } = await searchParams;
   const [markalar, ekliler] = await Promise.all([markalariGetir(), hesaplariGetir()]);
-  const markaListesi = markalar.map(({ id, ad }) => ({ id, ad }));
+  const markaListesi = markalar.map(({ id, ad, onayGerekli }) => ({ id, ad, onayGerekli }));
 
   const eklisi = (a: Aday) => ekliler.find((e) => e.platform === a.platform && e.hariciKimlik === a.hariciKimlik);
   // Ekrana yalnızca görünen bilgiler gider; anahtarlar sunucuda kalır.
@@ -140,7 +140,7 @@ function bagliHesap(a: Aday, hepsi: Aday[]): Aday | undefined {
   return hepsi.find((b) => b.platform === "facebook" && b.bilgi.instagram === a.hariciKimlik);
 }
 
-function Liste({ adaylar, markalar, secim, one }: { adaylar: GorunenAday[]; markalar: { id: string; ad: string }[]; secim?: string; one?: unknown }) {
+function Liste({ adaylar, markalar, secim, one }: { adaylar: GorunenAday[]; markalar: SecilecekMarka[]; secim?: string; one?: unknown }) {
   // Ekli hesapların izni bu sayfa açılmadan yenilendi; yayın izni olmayan hesap eklense de işe yaramaz.
   const secilebilir = (a: GorunenAday) => !a.ekli && !a.izinEksik;
   // Tek platform için gelindiyse yalnızca onun hesapları işaretli başlar.
@@ -161,7 +161,7 @@ function Liste({ adaylar, markalar, secim, one }: { adaylar: GorunenAday[]; mark
   );
 }
 
-function TekHesap({ aday: a, markalar, secim }: { aday: GorunenAday; markalar: { id: string; ad: string }[]; secim: string }) {
+function TekHesap({ aday: a, markalar, secim }: { aday: GorunenAday; markalar: SecilecekMarka[]; secim: string }) {
   return (
     <>
       <SayfaBasligi geri={GERI} baslik="Doğru hesap bu mu?" alt={`${PLATFORM_ADI[a.platform]} bu hesap için izin verdi.`} />

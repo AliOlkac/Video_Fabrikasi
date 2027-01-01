@@ -1,6 +1,7 @@
 import { asc, desc, eq } from "drizzle-orm";
 import { sema, veritabani } from "./db/baglanti";
 import type { Olay } from "./db/sema";
+import { kisalt } from "./metin";
 
 export type Kim = { kim: "yonetici" | "claude" | "sistem"; istemci?: string | null };
 
@@ -16,7 +17,7 @@ export type YeniOlay = Kim & {
 export async function olayYaz(olay: YeniOlay): Promise<void> {
   try {
     const db = await veritabani();
-    await db.insert(sema.olaylar).values({ ...olay, metin: olay.metin.slice(0, 500) });
+    await db.insert(sema.olaylar).values({ ...olay, metin: kisalt(olay.metin, 500) });
   } catch (hata) {
     console.error("Olay kaydı yazılamadı:", hata instanceof Error ? hata.message : hata);
   }
