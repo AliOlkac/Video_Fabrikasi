@@ -281,9 +281,13 @@ describe("Instagram", () => {
 describe("TikTok", () => {
   it("'Paylaştım' geri alınınca taslak yeniden sorulur; telefondan paylaşıldığı yine öğrenilir", async () => {
     const { paylasim, hedef } = await onayli("tiktok");
-    expect((await sonuna(hedef.id, paylasim.surum)).durum).toBe("gelen_kutusunda");
+    const ilk = await sonuna(hedef.id, paylasim.surum);
+    expect(ilk.durum).toBe("gelen_kutusunda");
+    vi.setSystemTime(Date.now() + 5 * DAKIKA);
     await hedefiTamamla(hedef.id);
     await paylastimiGeriAl(hedef.id);
+    const h = await oku(hedef.id);
+    expect([h.durum, h.bitti]).toEqual(["gelen_kutusunda", ilk.bitti]);
     dunya.tiktok.gonderiler[0]!.durum = "PUBLISH_COMPLETE";
     await supur({ gunluk: true });
     expect((await oku(hedef.id)).durum).toBe("yayinda");
@@ -373,7 +377,7 @@ describe("YouTube", () => {
     dunya.youtube.redNedeni = "duplicate";
     await hedefiKontrolEt(hedef.id);
     const h = await oku(hedef.id);
-    expect(h).toMatchObject({ durum: "hata", hataKodu: REDDEDILDI, hariciKimlik: null, baglanti: null, bitti: null, istatistik: null, adim: {} });
+    expect(h).toMatchObject({ durum: "hata", hataKodu: REDDEDILDI, hariciKimlik: null, baglanti: null, bitti: null, istatistik: null, adim: { ret: true } });
     expect(h.hata).toMatch(/yayına koymadı/);
     expect((await paylasimlariGetir({ gorunum: "senden_beklenen" })).map((p) => p.id)).toEqual([paylasim.id]);
     await expect(hedefiYenidenDene(h.id, CLAUDE)).rejects.toThrow(/aynı dosya/);

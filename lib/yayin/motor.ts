@@ -5,7 +5,7 @@ import { rastgele } from "../guvenlik/sifreleme";
 import { AcikHata, hataMetni, IsKurali } from "../hata";
 import { hesapBaglantisi, jetonuEskit, yenidenBaglaIsaretle } from "../hesaplar";
 import { olayYaz } from "../olay";
-import { EN_COK_GECIKME_MS, REDDEDILDI } from "../paylasim-durumu";
+import { EN_COK_GECIKME_MS, kaliciIz, REDDEDILDI } from "../paylasim-durumu";
 import { YAYIN } from "../platformlar/kayit";
 import { bekle, cikmisOlabilir, PlatformHatasi, type YayinSonucu } from "../platformlar/ortak";
 import { PLATFORM_ADI } from "../platformlar/tipler";
@@ -149,7 +149,7 @@ async function yayinla({ paylasim, hedef, hesap, video }: Alinan, kilit: string,
       kalanMs: () => son - Date.now(),
       kaydet: async (gelen, asama) => {
         // Platform modülü kaydını baştan yazsa da videonun daha önce gönderildiği unutulmaz.
-        const yeni = hedef.adim.tekrar ? { ...gelen, tekrar: true } : gelen;
+        const yeni = { ...gelen, ...kaliciIz(hedef.adim) };
         await yaz(hedefId, kilit, { adim: yeni, ...(asama ? { asama } : {}), kilitBitis: new Date(Date.now() + KILIT_MS) });
         adim = yeni;
       },
@@ -218,7 +218,7 @@ async function yayinla({ paylasim, hedef, hesap, video }: Alinan, kilit: string,
     await yaz(hedefId, kilit, {
       ...BIRAK,
       // Platforma hiçbir şey gitmediyse yönetici beklerken hâlâ vazgeçebilsin.
-      durum: Object.keys(adim).some((k) => k !== "tekrar") ? "yayinlaniyor" : "bekliyor",
+      durum: Object.keys(adim).length > Object.keys(kaliciIz(adim)).length ? "yayinlaniyor" : "bekliyor",
       asama: "Yeniden denenecek",
       sonraki: new Date(Date.now() + saniye * 1000),
       deneme,
@@ -266,7 +266,7 @@ export async function hedefiKontrolEt(hedefId: string): Promise<void> {
       ...(s.hariciKimlik ? { hariciKimlik: s.hariciKimlik } : {}),
       ...(s.baglanti ? { baglanti: s.baglanti } : {}),
       ...(s.uyari !== undefined && s.uyari !== hedef.uyari ? { uyari: s.uyari, uyariGoruldu: false } : {}),
-      ...(s.istatistik ? { istatistik: s.istatistik } : {}),
+      ...(s.istatistik ? { istatistik: { ...s.istatistik, alindi: new Date().toISOString() } } : {}),
       istatistikZamani: new Date(),
     };
     const olay = (tur: string, metin: string) =>
@@ -281,7 +281,7 @@ export async function hedefiKontrolEt(hedefId: string): Promise<void> {
       // Platform videoyu aldı ama yayına koymadı: yayınlanmış sayılmaz, kendiliğinden yeniden de denenmez.
       const degisen = await guncelle({
         durum: "hata",
-        adim: hedef.adim.tekrar ? { tekrar: true } : {},
+        adim: { ...kaliciIz(hedef.adim), ret: true },
         hariciKimlik: null,
         baglanti: null,
         uyari: null,

@@ -352,5 +352,13 @@ describe("listeleme", () => {
     const idler = async (m: string) => (await P.paylasimlariGetir({ markaId: m })).map((x) => x.id).sort();
     expect(await idler(marka.id)).toEqual([p.id, tek.id].sort());
     expect(await idler(diger.id)).toEqual([p.id]);
+    expect((await P.paylasimGetir(p.id))!.marka!.id).toBe(marka.id);
+
+    // Bütün hesapları taşındıysa gösterilen marka da değişir; hesapları markasızsa kayıttaki marka geçerlidir.
+    await db.update(sema.hesaplar).set({ markaId: diger.id });
+    expect((await P.paylasimGetir(p.id))!.marka!.id).toBe(diger.id);
+    await db.update(sema.hesaplar).set({ markaId: null });
+    expect(await idler(marka.id)).toEqual([p.id, tek.id].sort());
+    expect((await P.paylasimGetir(p.id))!.marka!.id).toBe(marka.id);
   });
 });

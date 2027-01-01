@@ -80,6 +80,7 @@ export function videoSatiri(v: Video, o: Ortam, marka?: Marka | null, kullanim?:
         kullanim.planli && `${kullanim.planli} hesapta sırada`,
         kullanim.sende && `${kullanim.sende} hesapta yöneticinin elle paylaşmasını bekliyor`,
         kullanim.sorunlu && `${kullanim.sorunlu} hesapta yayınlanamadı ya da çıktığı belli değil`,
+        kullanim.vazgecilen && `${kullanim.vazgecilen} hesaba gönderildikten sonra vazgeçildi, orada yayınlanmış olabilir`,
         kullanim.yayinda && `${kullanim.yayinda} hesapta yayında`,
       ]
         .filter(Boolean)

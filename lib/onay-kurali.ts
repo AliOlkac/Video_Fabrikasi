@@ -32,7 +32,7 @@ export async function onayGerekirMi(tx: Islem, hesapIdler: readonly string[]): P
 
 /**
  * Yönetici bu videoyu bu hesaplardan biri için daha önce geri çevirmiş, iptal etmiş
- * ya da hesaptan vazgeçmiş mi? Öyleyse onay istemeyen markada bile önce ona sorulur.
+ * ya da hesaptan vazgeçmiş mi, ya da platform dosyayı orada reddetmiş mi? Öyleyse onay istemeyen markada bile önce ona sorulur.
  */
 export async function yoneticiDurdurmus(tx: Islem, videoId: string, hesapIdler: readonly string[]): Promise<boolean> {
   if (!hesapIdler.length) return false;
@@ -52,7 +52,15 @@ export async function yoneticiDurdurmus(tx: Islem, videoId: string, hesapIdler: 
       ),
     )
     .limit(1);
-  return Boolean(satir);
+  if (satir) return true;
+  const h = sema.hedefler;
+  const [ret] = await tx
+    .select({ id: h.id })
+    .from(h)
+    .innerJoin(sema.paylasimlar, eq(sema.paylasimlar.id, h.paylasimId))
+    .where(and(eq(sema.paylasimlar.videoId, videoId), inArray(h.hesapId, [...hesapIdler]), sql`${h.adim} ->> 'ret' = 'true'`))
+    .limit(1);
+  return Boolean(ret);
 }
 
 /**

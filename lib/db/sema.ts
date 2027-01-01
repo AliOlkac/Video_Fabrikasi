@@ -150,7 +150,15 @@ export type HedefDurumu =
   | "belirsiz"
   | "iptal";
 
-export type Istatistik = { izlenme?: number; begeni?: number; yorum?: number; paylasma?: number; kaydetme?: number };
+export type Istatistik = {
+  izlenme?: number;
+  begeni?: number;
+  yorum?: number;
+  paylasma?: number;
+  kaydetme?: number;
+  /** Platformun bu sayıları verdiği an */
+  alindi?: string;
+};
 
 export const hedefler = pgTable(
   "hedefler",

@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gte, lte, max, min, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, lte, sql } from "drizzle-orm";
 import { sema, veritabani } from "./db/baglanti";
 
 /** Yayınlanan videoların sayıları. Toplamlar veritabanında alınır; kaç yayın olursa olsun hiçbiri dışarıda kalmaz. */
@@ -9,6 +9,8 @@ const p = sema.paylasimlar;
 const x = sema.hesaplar;
 const sayi = (ad: "izlenme" | "begeni" | "yorum") => sql`(${h.istatistik}->>${sql.raw(`'${ad}'`)})::numeric`;
 const izlenme = sayi("izlenme");
+/** Platformun yanıt vermediği denemeler de `istatistikZamani` yazar; burada sayının gerçekten alındığı an aranır. */
+const alindi = sql`case when ${h.istatistik} is not null then coalesce((${h.istatistik}->>'alindi')::timestamptz, ${h.istatistikZamani}) end`;
 
 export type IstatistikSuzgeci = { markaId?: string; hesapId?: string; bas: Date; son: Date };
 
@@ -26,8 +28,8 @@ export async function yayinIstatistikleri(s: IstatistikSuzgeci, enCok: number) {
         izlenme: topla("izlenme"),
         begeni: topla("begeni"),
         yorum: topla("yorum"),
-        enEski: min(h.istatistikZamani),
-        enYeni: max(h.istatistikZamani),
+        enEski: sql<Date | null>`min(${alindi})`.mapWith(h.istatistikZamani),
+        enYeni: sql<Date | null>`max(${alindi})`.mapWith(h.istatistikZamani),
       })
       .from(h)
       .innerJoin(x, eq(x.id, h.hesapId))

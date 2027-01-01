@@ -17,8 +17,22 @@ export function izVar(adim: Record<string, unknown>): boolean {
   return adim.gitti === true || adim.tekrar === true;
 }
 
-/** Yayın baştan yapılacak; yalnızca videonun daha önce gönderildiği bilgisi kalır. */
-export const bastanAdim = (adim: Record<string, unknown>): Record<string, unknown> => (izVar(adim) ? { tekrar: true } : {});
+/** Platform bu dosyayı bu hesapta geri çevirdi. Yönetici yeniden onaylayana kadar Claude aynı dosyayı gönderemez. */
+export const retVar = (adim: Record<string, unknown>): boolean => adim.ret === true;
+
+/** Yayın adımları baştan yazılsa da unutulmayacak bilgiler */
+export const kaliciIz = (adim: Record<string, unknown>): Record<string, unknown> => ({ ...(adim.tekrar === true ? { tekrar: true } : {}), ...(retVar(adim) ? { ret: true } : {}) });
+
+/** Yayın baştan yapılacak; yalnızca videonun daha önce gönderildiği ya da geri çevrildiği bilgisi kalır. */
+export const bastanAdim = (adim: Record<string, unknown>): Record<string, unknown> => ({ ...kaliciIz(adim), ...(izVar(adim) ? { tekrar: true } : {}) });
+
+/** Yönetici yeniden gönderilmesine karar verdi: ret engeli kalkar, diğer bilgiler durur. */
+export const retsiz = (adim: Record<string, unknown>): Record<string, unknown> => ({ ...adim, ret: undefined });
+
+/** Sayıların platformdan gerçekten alındığı an; `istatistikZamani` yanıt vermeyen denemeleri de sayar. */
+export function sayilarAlindi(h: { istatistik: { alindi?: string } | null; istatistikZamani: Date | null }): Date | null {
+  return h.istatistik ? (h.istatistik.alindi ? new Date(h.istatistik.alindi) : h.istatistikZamani) : null;
+}
 
 /** Sorun dosyanın kendisinde mi? Öyleyse yeniden denemek yerine düzeltilmiş dosya gerekir. */
 export function dosyaSorunu(hataKodu: string | null): boolean {

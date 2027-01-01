@@ -2,7 +2,7 @@ import { ChevronDown, CircleAlert, ExternalLink, FileUp, LoaderCircle, RotateCw 
 import Link from "next/link";
 import { geriAl, gordum, paylastim, vazgec, yenidenDene } from "@/app/(panel)/paylasimlar/eylemler";
 import { tamMetin } from "@/lib/metin";
-import { dosyaSorunu } from "@/lib/paylasim-durumu";
+import { dosyaSorunu, sayilarAlindi } from "@/lib/paylasim-durumu";
 import { elleIsaretlendi, type HedefTam, type PaylasimTam } from "@/lib/paylasimlar";
 import { PLATFORM_ADI, PLATFORMDA } from "@/lib/platformlar/tipler";
 import { yayinBicimi } from "@/lib/platformlar/video-kurallari";
@@ -22,6 +22,7 @@ type Ozellik = { hedef: HedefTam; paylasim: PaylasimTam; dilim: string; simdi: D
 export function HedefKarti({ hedef: h, paylasim: p, dilim, simdi, metinAcik }: Ozellik) {
   const { video } = p;
   const ist = h.istatistik;
+  const alindi = sayilarAlindi(h);
   const dosyada = h.durum === "hata" && dosyaSorunu(h.hataKodu);
   const ne = (an: Date) => buyukBasla(okunakliZamanda(an, dilim, simdi));
   return (
@@ -77,7 +78,7 @@ export function HedefKarti({ hedef: h, paylasim: p, dilim, simdi, metinAcik }: O
           )}
           <p className="text-kucuk text-ikincil">
             {h.bitti && `${ne(h.bitti)} yayınlandı.`}
-            {h.istatistikZamani && ` Sayılar ${gecenSure(h.istatistikZamani, simdi)} alındı.`}
+            {alindi && ` Sayılar ${gecenSure(alindi, simdi)} alındı.`}
           </p>
         </div>
       )}

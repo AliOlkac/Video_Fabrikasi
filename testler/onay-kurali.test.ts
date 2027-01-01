@@ -221,6 +221,80 @@ describe("onay kartındaki geçmiş", () => {
   });
 });
 
+/** İki adımda yapılan iş, tek adımda sorulacak soruyu atlatamaz. */
+describe("Claude hesabı çıkarıp geri ekleyerek onayı aşamaz", () => {
+  const koy = async (id: string, a: Partial<typeof sema.hedefler.$inferInsert>) => void (await (await veritabani()).update(sema.hedefler).set(a).where(eq(sema.hedefler.id, id)));
+  const hedef = (p: { hedefler: { id: string; platform: string }[] }, platform: string) => p.hedefler.find((h) => h.platform === platform)!;
+  const cikar = () => ({ cikar: [hesap.youtube.id] });
+  const guncelle = async (id: string, surum: number, y: Parameters<typeof P.paylasimGuncelle>[2]) => (await P.paylasimGuncelle(id, surum, y, CLAUDE)).paylasim;
+
+  it("saatinde çıkamayıp onaya düşen paylaşımda", async () => {
+    const p = await hazirla({ hedefler: [yt(), fb()] });
+    await koy(hedef(p, "facebook").id, { durum: "yayinda", bitti: new Date() });
+    const db = await veritabani();
+    const dusur = () =>
+      db
+        .update(sema.paylasimlar)
+        .set({ durum: "onay_bekliyor", onaylandi: null, onaylayan: null, zaman: new Date(Date.now() - 8 * SAAT) })
+        .where(eq(sema.paylasimlar.id, p.id));
+    await dusur();
+    baslat.mockClear();
+    const c = await guncelle(p.id, p.surum, cikar());
+    expect(c.durum).toBe("onaylandi");
+    // Önce taslak olarak ekleyip sonra göndermek de bir yol değildir.
+    await expect(guncelle(p.id, c.surum, { hedefler: [yt()], gonder: false })).rejects.toThrow(/yöneticinin/i);
+    const e = await guncelle(p.id, c.surum, { hedefler: [yt()], hemen: true });
+    expect(e.durum).toBe("onay_bekliyor");
+    // Kalanı Claude'un kendisi iptal etse de aynı.
+    const i = await P.paylasimIptal(p.id, CLAUDE, e.surum);
+    expect((await guncelle(p.id, i.surum, { hedefler: [yt()], hemen: true })).durum).toBe("onay_bekliyor");
+    expect(baslat).not.toHaveBeenCalled();
+  });
+
+  it("yayınlanmış paylaşıma yeni hesap eklemek hemen yayın demektir, açıkça söylenmelidir", async () => {
+    const p = await hazirla({ hedefler: [fb()] });
+    await koy(p.hedefler[0]!.id, { durum: "yayinda", bitti: new Date() });
+    const db = await veritabani();
+    await db
+      .update(sema.paylasimlar)
+      .set({ zaman: new Date(Date.now() - 2 * SAAT) })
+      .where(eq(sema.paylasimlar.id, p.id));
+    await expect(guncelle(p.id, p.surum, { hedefler: [yt()] })).rejects.toThrow(/hemen: true/);
+    expect((await guncelle(p.id, p.surum, { hedefler: [yt()], hemen: true })).durum).toBe("onaylandi");
+  });
+
+  it("platformun geri çevirdiği dosyada: taslağa almak, çıkarmak ya da yeni paylaşım açmak işe yaramaz", async () => {
+    const geriCevrilmis = async () => {
+      const p = await hazirla({ hedefler: [yt(), fb()] });
+      await koy(hedef(p, "youtube").id, { durum: "hata", hata: "x", hataKodu: "reddedildi", adim: { ret: true } });
+      baslat.mockClear();
+      return p;
+    };
+    let p = await geriCevrilmis();
+    const t = await guncelle(p.id, p.surum, { hedefler: [yt({ baslik: "Yeni" })], gonder: false });
+    expect(t.durum).toBe("taslak");
+    const g = await guncelle(p.id, t.surum, { gonder: true });
+    expect(g.durum).toBe("onay_bekliyor");
+
+    p = await geriCevrilmis();
+    const c = await guncelle(p.id, p.surum, cikar());
+    expect(c.durum).toBe("onaylandi");
+    expect((await hazirla({ videoId: p.videoId, hedefler: [yt()] })).durum).toBe("onay_bekliyor");
+    expect((await guncelle(p.id, c.surum, { hedefler: [yt()], tekrarIzni: true })).durum).toBe("onay_bekliyor");
+
+    // Yönetici yeniden onaylarsa engel kalkar.
+    const o = await P.paylasimOnayla(g.id, g.surum);
+    expect(hedef(o, "youtube")).toMatchObject({ durum: "bekliyor", adim: {} });
+  });
+
+  it("geri gönderdiğin paylaşımda", async () => {
+    const p = await hazirla({ hedefler: [yt(), fb()] });
+    const g = await P.paylasimGeriGonder(p.id, p.surum, "YouTube'a koyma");
+    expect((await guncelle(p.id, g.surum, cikar())).durum).toBe("onay_bekliyor");
+    expect((await hazirla({ videoId: p.videoId, hedefler: [yt()] })).durum).toBe("onay_bekliyor");
+  });
+});
+
 describe("onay istemeyen markada sormadan yayın", () => {
   it("saati geçmiş taslak onaya gönderilince hemen çıkmaz; Claude'un bunu açıkça söylemesi gerekir", async () => {
     const t = await hazirla({ taslak: true });
@@ -238,7 +312,10 @@ describe("onay istemeyen markada sormadan yayın", () => {
     const p = await hazirla({ hedefler: [yt(), fb()] });
     const db = await veritabani();
     const h = p.hedefler.find((x) => x.platform === "youtube")!;
-    await db.update(sema.hedefler).set({ durum: "hata", hata: "Geri çevrildi", hataKodu: "reddedildi" }).where(eq(sema.hedefler.id, h.id));
+    await db
+      .update(sema.hedefler)
+      .set({ durum: "hata", hata: "Geri çevrildi", hataKodu: "reddedildi", adim: { ret: true } })
+      .where(eq(sema.hedefler.id, h.id));
     const s = await P.paylasimGuncelle(p.id, p.surum, { zaman: new Date(Date.now() + 48 * SAAT) }, CLAUDE);
     expect(s.paylasim.hedefler.find((x) => x.id === h.id)!.durum).toBe("hata");
     expect(s.uyarilar.join()).toMatch(/YouTube.*geri çevirdi/);

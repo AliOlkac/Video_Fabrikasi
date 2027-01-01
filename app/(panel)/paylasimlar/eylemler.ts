@@ -154,6 +154,7 @@ export async function paylasimKaydet(form: FormData): Promise<EylemSonucu> {
     if (p.durum === "taslak") return { mesaj: "Taslak kaydedildi.", git };
     if (p.durum !== "onaylandi") return { mesaj: "Kaydedildi.", git };
     if (is === "kaydet") return { mesaj: "Değişiklikler kaydedildi.", git };
+    if (y.id && !p.hedefler.some((h) => h.durum === "bekliyor" || h.durum === "yayinlaniyor")) return { mesaj: "Kaydedildi. Yayınlanacak başka hesap kalmadı.", git };
     return { mesaj: onayMesaji(p, dilim), git };
   });
 }

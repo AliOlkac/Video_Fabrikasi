@@ -693,13 +693,13 @@ export function araclariKur(server: McpServer, s: { arkada: Arkada; bekleMs?: nu
           baslayan.push(hesapAdi(h.hesap));
         } catch (hata) {
           const { mesaj, ayrintilar } = gosterilecekHata(hata);
-          kalamayan.push(`- ${hesapAdi(h.hesap)}: ${[mesaj, ...ayrintilar].join(" ")}`);
+          kalamayan.push(`${hesapAdi(h.hesap)}: ${[mesaj, ...ayrintilar].join(" ")}`);
         }
       }
       if (baslayan.length === 0) throw new IsKurali("Hiçbir hesap yeniden denenemedi.", kalamayan);
       return metin(
         `Yeniden deneniyor: ${baslayan.join(", ")}. Birkaç dakika sonra paylasim_durumu ile sonucuna bak.`,
-        ...(kalamayan.length ? ["", "Yeniden denenemeyenler:", ...kalamayan] : []),
+        ...(kalamayan.length ? ["", "Yeniden denenemeyenler:", ...kalamayan.map((s) => `- ${s}`)] : []),
         "",
         paylasimMetni(await paylasimBul(g.paylasim), o),
       );

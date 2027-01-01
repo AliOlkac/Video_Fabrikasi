@@ -134,21 +134,17 @@ export default async function Videolar({ searchParams }: { searchParams: Promise
 }
 
 function VideoHapi({ video: v, kullanim: k }: { video: Video; kullanim?: VideoKullanimi }) {
-  const [ton, ad]: [Ton, string] =
-    v.durum === "yukleniyor"
-      ? ["mavi", "Yükleniyor"]
-      : v.durum === "hata"
-        ? ["kirmizi", "Kullanılamıyor"]
-        : k?.onayda
-          ? ["kehribar", "Onayını bekliyor"]
-          : k?.sorunlu
-            ? ["kirmizi", "Sorun var"]
-            : k?.sende
-              ? ["kehribar", "Senden bekleniyor"]
-              : k?.planli
-                ? ["mavi", "Planlı"]
-                : k?.yayinda
-                  ? ["yesil", "Yayında"]
-                  : ["gri", "Paylaşılmadı"];
+  const durumlar: [unknown, Ton, string][] = [
+    [v.durum === "yukleniyor", "mavi", "Yükleniyor"],
+    [v.durum === "hata", "kirmizi", "Kullanılamıyor"],
+    [k?.onayda, "kehribar", "Onayını bekliyor"],
+    [k?.sorunlu, "kirmizi", "Sorun var"],
+    [k?.sende, "kehribar", "Senden bekleniyor"],
+    [k?.planli, "mavi", "Planlı"],
+    [k?.yayinda, "yesil", "Yayında"],
+    [k?.vazgecilen, "gri", "Vazgeçildi"],
+    [true, "gri", "Paylaşılmadı"],
+  ];
+  const [, ton, ad] = durumlar.find(([olur]) => olur)!;
   return <Hap ton={ton}>{ad}</Hap>;
 }

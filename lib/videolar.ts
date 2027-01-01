@@ -56,9 +56,9 @@ export async function videolariGetir(s: { ara?: string; markaId?: string; duruml
   return { videolar, toplam: adet?.sayi ?? 0 };
 }
 
-/** Videonun kaç hesapta hangi durumda olduğu. `sende`: elle paylaşmanı bekliyor, `sorunlu`: çıkamadı ya da belli değil. */
-export type VideoKullanimi = { onayda: number; planli: number; sende: number; sorunlu: number; yayinda: number };
-export const KULLANILMADI: VideoKullanimi = { onayda: 0, planli: 0, sende: 0, sorunlu: 0, yayinda: 0 };
+/** Videonun kaç hesapta hangi durumda olduğu. `sende`: elle paylaşmanı bekliyor, `sorunlu`: çıkamadı ya da belli değil, `vazgecilen`: gönderildikten sonra vazgeçildi, orada olabilir. */
+export type VideoKullanimi = { onayda: number; planli: number; sende: number; sorunlu: number; vazgecilen: number; yayinda: number };
+export const KULLANILMADI: VideoKullanimi = { onayda: 0, planli: 0, sende: 0, sorunlu: 0, vazgecilen: 0, yayinda: 0 };
 
 /** Videoların kaç paylaşımda, hangi durumda olduğu; liste sayfasındaki etiketler için. */
 export async function videoKullanimlari(idler: string[]): Promise<Record<string, VideoKullanimi>> {
@@ -67,16 +67,18 @@ export async function videoKullanimlari(idler: string[]): Promise<Record<string,
   const db = await veritabani();
   const p = sema.paylasimlar;
   const h = sema.hedefler;
+  const iz = sql<boolean>`coalesce('true' in (${h.adim} ->> 'gitti', ${h.adim} ->> 'tekrar'), false)`;
   const satirlar = await db
-    .select({ videoId: p.videoId, durum: p.durum, hedef: h.durum, sayi: count() })
+    .select({ videoId: p.videoId, durum: p.durum, hedef: h.durum, iz, sayi: count() })
     .from(p)
     .innerJoin(h, eq(h.paylasimId, p.id))
     .where(inArray(p.videoId, idler))
-    .groupBy(p.videoId, p.durum, h.durum);
+    .groupBy(p.videoId, p.durum, h.durum, iz);
   for (const s of satirlar) {
     const k = (sonuc[s.videoId] ??= { ...KULLANILMADI });
-    if (s.hedef === "iptal" || s.durum === "iptal") continue;
-    if (s.hedef === "yayinda") k.yayinda += s.sayi;
+    if (s.hedef === "iptal") k.vazgecilen += s.iz ? s.sayi : 0;
+    else if (s.durum === "iptal") continue;
+    else if (s.hedef === "yayinda") k.yayinda += s.sayi;
     else if (s.hedef === "elle_bekliyor" || s.hedef === "gelen_kutusunda") k.sende += s.sayi;
     else if (s.hedef === "belirsiz") k.sorunlu += s.sayi;
     else if (s.durum === "onay_bekliyor") k.onayda += s.sayi;

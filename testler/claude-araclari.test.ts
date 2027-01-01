@@ -440,7 +440,7 @@ describe("yayın sonrası", () => {
       expect(baslat).toHaveBeenCalledTimes(1);
       baslat.mockClear();
       await db.update(sema.hedefler).set({ durum: "hata", hataKodu: "reddedildi" }).where(eq(sema.hedefler.paylasimId, id));
-      expect(await hatali("yeniden_dene", { paylasim: id })).toMatch(/Hiçbir hesap yeniden denenemedi[\s\S]*YouTube[\s\S]*Instagram/);
+      expect(await hatali("yeniden_dene", { paylasim: id })).toMatch(/Hiçbir hesap yeniden denenemedi\.\n- YouTube.*\n- Instagram/);
       expect(baslat).not.toHaveBeenCalled();
     }
   });
@@ -455,6 +455,13 @@ describe("yayın sonrası", () => {
     expect(await basarili("videolari_listele")).toMatch(/1 hesapta sırada/);
     await db.update(sema.hedefler).set({ durum: "iptal" });
     expect(await basarili("videolari_listele")).toMatch(/henüz paylaşılmadı/);
+    await db.update(sema.hedefler).set({ adim: { gitti: true } });
+    expect(await basarili("videolari_listele")).toMatch(/gönderildikten sonra vazgeçildi, orada yayınlanmış olabilir/);
+  });
+
+  it("platform yanıt vermediyse eski sayıya yeni demez", async () => {
+    await yayinlanmis("yayinda", { istatistik: { izlenme: 7, alindi: "2026-12-20T09:00:00Z" }, istatistikZamani: new Date() });
+    expect(await basarili("istatistikler")).toMatch(/Sayılar en son .*20 Aralık/);
   });
 
   it("okunamayan izlenmeye sıfır demez, sayıları hesabın bugünkü markasına yazar", async () => {
