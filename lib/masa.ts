@@ -1,4 +1,4 @@
-import { count, eq } from "drizzle-orm";
+import { count } from "drizzle-orm";
 import { ayarOku } from "./ayarlar";
 import { sema, veritabani } from "./db/baglanti";
 import { hesaplariGetir, type HesapGorunum } from "./hesaplar";
@@ -26,6 +26,8 @@ export type Masa = {
   onayBekleyen: PaylasimTam[];
   duzeltmede: PaylasimTam[];
   taslaklar: PaylasimTam[];
+  /** Yukarıdaki listeler kesilir; gerçek sayılar burada. */
+  sayilar: { onay: number; duzeltme: number; taslak: number };
   akis: AkisGunu[];
   bugun: { adet: number; siradaki: Date | null };
   beklenenler: Beklenen[];
@@ -37,25 +39,33 @@ export function yayinAni(p: PaylasimTam): Date {
   return p.zaman ?? p.onaylandi ?? p.olusturuldu;
 }
 
-const SENDEN: HedefTam["durum"][] = ["hata", "belirsiz", "elle_bekliyor", "gelen_kutusunda"];
+/** Bu hesapta yöneticinin yapacağı bir iş var mı? */
+export function sendenBekliyor(h: HedefTam): boolean {
+  return ["hata", "belirsiz", "elle_bekliyor", "gelen_kutusunda"].includes(h.durum) || (h.durum === "yayinda" && Boolean(h.uyari) && !h.uyariGoruldu);
+}
+
+/** Saati bu kadar geçtiği hâlde başlamamış yayın, zamanlayıcının çalışmadığını gösterir. */
+const BASLAMADI_MS = 10 * 60_000;
 
 export async function masayiGetir(simdi = new Date()): Promise<Masa> {
   const dilim = await ayarOku("saatDilimi");
   const bugunBasi = gunBasi(simdi, dilim);
-  const [bekleyen, yayinlar, senden, hesaplar, uygulamalar, depo, depoSorunu, sayilar] = await Promise.all([
-    paylasimlariGetir({ gorunum: "bekleyen", sinir: 60 }),
-    paylasimlariGetir({ bas: bugunBasi, son: new Date(bugunBasi.getTime() + 8 * GUN_MS), sinir: 80 }),
+  const [onayBekleyen, duzeltmede, taslaklar, yayinlar, senden, hesaplar, uygulamalar, depo, depoSorunu, sayilar] = await Promise.all([
+    paylasimlariGetir({ durumlar: ["onay_bekliyor"], eskidenYeniye: true, sinir: 30 }),
+    paylasimlariGetir({ durumlar: ["duzeltme"], sinir: 20 }),
+    paylasimlariGetir({ durumlar: ["taslak"], sinir: 20 }),
+    paylasimlariGetir({ durumlar: ["onaylandi"], bas: bugunBasi, son: new Date(bugunBasi.getTime() + 8 * GUN_MS), eskidenYeniye: true, sinir: 80 }),
     paylasimlariGetir({ gorunum: "senden_beklenen", sinir: 40 }),
     hesaplariGetir(),
     uygulamaDurumlari(),
     depoKullanimi(),
     ayarOku("depoSorunu"),
-    adimSayilari(),
+    sayimlar(),
   ]);
 
   const akis: AkisGunu[] = [];
   const cikacak = yayinlar
-    .filter((p) => p.durum === "onaylandi" && p.genel !== "iptal")
+    .filter((p) => p.genel !== "iptal")
     .map((paylasim) => ({ an: yayinAni(paylasim), paylasim }))
     .sort((a, b) => a.an.getTime() - b.an.getTime());
   for (const o of cikacak) {
@@ -67,11 +77,17 @@ export async function masayiGetir(simdi = new Date()): Promise<Masa> {
   const bugunku = akis.find((g) => g.gun === yerelGun(simdi, dilim))?.ogeler ?? [];
 
   const beklenenler: Beklenen[] = [
-    ...senden.flatMap((paylasim) => paylasim.hedefler.filter((h) => SENDEN.includes(h.durum)).map((hedef) => ({ tur: "hedef" as const, anahtar: hedef.id, paylasim, hedef }))),
+    ...senden.flatMap((paylasim) => paylasim.hedefler.filter(sendenBekliyor).map((hedef) => ({ tur: "hedef" as const, anahtar: hedef.id, paylasim, hedef }))),
     ...hesaplar.filter((h) => h.durum === "yeniden_bagla").map((hesap) => ({ tur: "hesap" as const, anahtar: hesap.id, hesap })),
   ];
   const uyari = (anahtar: string, baslik: string, metin: string, href: string) => beklenenler.push({ tur: "uyari", anahtar, baslik, metin, href });
 
+  const baslamayan = cikacak.filter(
+    (o) => o.an.getTime() < simdi.getTime() - BASLAMADI_MS && o.paylasim.kurulanSurum !== o.paylasim.surum && o.paylasim.hedefler.some((h) => h.durum === "bekliyor" && !h.sonraki),
+  );
+  for (const { paylasim: p } of baslamayan) {
+    uyari(`baslamadi:${p.id}`, "Saati geldi ama yayın başlamadı", `${p.ad}. Panel birkaç dakikada bir yeniden deniyor. Uzun sürerse paylaşımı açıp saatini değiştir.`, `/paylasimlar/${p.id}`);
+  }
   if (!depoBagli()) {
     uyari("depo-yok", "Video deposu bağlı değil", "Video yükleyebilmek için Vercel'de Blob deposu açılmalı.", "/kurulum");
   } else if (depoSorunu) {
@@ -99,22 +115,24 @@ export async function masayiGetir(simdi = new Date()): Promise<Masa> {
   return {
     simdi,
     dilim,
-    onayBekleyen: bekleyen.filter((p) => p.durum === "onay_bekliyor"),
-    duzeltmede: bekleyen.filter((p) => p.durum === "duzeltme"),
-    taslaklar: bekleyen.filter((p) => p.durum === "taslak"),
+    onayBekleyen,
+    duzeltmede,
+    taslaklar,
+    sayilar: { onay: sayilar.onay, duzeltme: sayilar.duzeltme, taslak: sayilar.taslak },
     akis,
     bugun: { adet: bugunku.length, siradaki: bugunku.find((o) => o.an > simdi)?.an ?? null },
     beklenenler,
-    adimlar: { hesap: hesaplar.length > 0, ...sayilar },
+    adimlar: { hesap: hesaplar.length > 0, claude: sayilar.claude, video: sayilar.video, paylasim: sayilar.onayli > 0 },
   };
 }
 
-async function adimSayilari(): Promise<Pick<Masa["adimlar"], "claude" | "video" | "paylasim">> {
+async function sayimlar() {
   const db = await veritabani();
-  const [baglantilar, [v], [p]] = await Promise.all([
+  const [baglantilar, [v], durumlar] = await Promise.all([
     claudeBaglantilari(),
     db.select({ n: count() }).from(sema.videolar).limit(1),
-    db.select({ n: count() }).from(sema.paylasimlar).where(eq(sema.paylasimlar.durum, "onaylandi")).limit(1),
+    db.select({ durum: sema.paylasimlar.durum, n: count() }).from(sema.paylasimlar).groupBy(sema.paylasimlar.durum),
   ]);
-  return { claude: baglantilar.length > 0, video: (v?.n ?? 0) > 0, paylasim: (p?.n ?? 0) > 0 };
+  const adet = (durum: PaylasimTam["durum"]) => durumlar.find((d) => d.durum === durum)?.n ?? 0;
+  return { claude: baglantilar.length > 0, video: (v?.n ?? 0) > 0, onay: adet("onay_bekliyor"), duzeltme: adet("duzeltme"), taslak: adet("taslak"), onayli: adet("onaylandi") };
 }

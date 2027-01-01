@@ -1,25 +1,41 @@
 import { CalendarClock, ChevronDown, Pencil, TriangleAlert, Zap } from "lucide-react";
 import Link from "next/link";
-import { geriGonder, onayla } from "@/app/(panel)/paylasimlar/eylemler";
+import { geriGonder } from "@/app/(panel)/paylasimlar/eylemler";
+import { ayarOzeti } from "@/lib/hedef-ozeti";
 import type { Denetim, PaylasimTam } from "@/lib/paylasimlar";
-import { okunakliZaman, okunakliZamanda, sureMetni } from "@/lib/zaman";
+import { cumledeZaman, okunakliZamanda, sureMetni } from "@/lib/zaman";
 import { dugmeSinifi } from "./dugme";
-import { EylemFormu, GonderDugmesi } from "./eylem-formu";
+import { KayanMetin } from "./kayan-metin";
 import { MetinOnizleme, MetinSutunu } from "./metin-onizleme";
+import { OnayFormu } from "./onay-formu";
 import { HesapAdi } from "./parcalar";
 import { EylemPenceresi } from "./pencere";
 import { VideoOynatici } from "./video-oynatici";
 
-type Ozellik = { paylasim: PaylasimTam; denetim: Denetim; dilim: string; simdi: Date; /** Paylaşımın kendi sayfası: başlık yukarıda yazar, metinler altta geniş durur. */ sayfada?: boolean };
+type Ozellik = {
+  paylasim: PaylasimTam;
+  denetim: Denetim;
+  /** Aynı video aynı hesapta daha önce yayınlandıysa ya da sıradaysa (bkz. `oncekiYayinlar`) */
+  onceki?: string[];
+  dilim: string;
+  simdi: Date;
+  /** Paylaşımın kendi sayfası: başlık yukarıda yazar, metinler altta geniş durur. */
+  sayfada?: boolean;
+};
 
 /** Yayın saatinin üstünden bu kadar geçtiyse onay düğmesi "şimdi yayınla"ya döner. */
 const PAY_MS = 15 * 60_000;
 
-/** Yöneticinin karar verdiği yer: video, metinler, saat ve üç düğme. */
-export function OnayKarti({ paylasim: p, denetim, dilim, simdi, sayfada = false }: Ozellik) {
+/** Yöneticinin karar verdiği yer: video, metinler, saat ve üç düğme. Karar için bilinmesi gereken her şey düğmelerden önce görünür. */
+export function OnayKarti({ paylasim: p, denetim, onceki = [], dilim, simdi, sayfada = false }: Ozellik) {
   const gecti = Boolean(p.zaman && p.zaman.getTime() < simdi.getTime() - PAY_MS);
   const hemen = !p.zaman || p.zaman <= simdi;
   const engel = denetim.hatalar.length > 0;
+  const hepsiElle = p.hedefler.every((h) => h.hesap.baglantiTuru === "elle");
+  const ytBaslik = p.hedefler.find((h) => h.platform === "youtube" && h.baslik && h.baslik !== p.ad)?.baslik;
+  const neZaman = gecti
+    ? `Saati geçti: ${cumledeZaman(p.zaman!, dilim, simdi)} için planlanmıştı`
+    : `Onaylarsan ${hemen ? "hemen" : okunakliZamanda(p.zaman!, dilim, simdi)} ${hepsiElle ? "paylaşman için hazır olacak" : "yayınlanacak"}`;
 
   return (
     <article className="sari-zemin rounded-buyuk bg-sari text-murekkep">
@@ -40,47 +56,46 @@ export function OnayKarti({ paylasim: p, denetim, dilim, simdi, sayfada = false 
           ) : (
             <h2 className="sr-only">Onay</h2>
           )}
+          {ytBaslik && (
+            <p className="mb-3.5 break-words">
+              <b>YouTube başlığı:</b> {ytBaslik}
+            </p>
+          )}
           <ul className="flex flex-wrap gap-x-5 gap-y-2.5">
             {p.hedefler.map((h) => (
-              <li key={h.id} className="min-w-0">
+              <li key={h.id} className="max-w-full min-w-0">
                 <HesapAdi hesap={h.hesap} />
+                {ayarOzeti(h)
+                  .filter((a) => a.onemli)
+                  .map((a) => (
+                    <p key={a.metin} className="text-kucuk font-semibold">
+                      {a.metin}
+                    </p>
+                  ))}
               </li>
             ))}
           </ul>
           <p className="mt-3.5 flex gap-2.5 font-bold">
             {hemen && !gecti ? <Zap aria-hidden className="mt-0.5 size-5 shrink-0" /> : <CalendarClock aria-hidden className="mt-0.5 size-5 shrink-0" />}
-            {gecti ? `Saati geçti: ${okunakliZaman(p.zaman!, dilim, simdi)} için planlanmıştı` : hemen ? "Onayladığın an yayınlanacak" : `${okunakliZaman(p.zaman!, dilim, simdi)} için planlandı`}
+            {neZaman}
           </p>
         </div>
 
         <div className="col-span-2 min-w-0 sm:col-span-1 sm:col-start-2">
           {p.claudeNotu && (
-            <p className="mb-5 max-w-[60ch]">
+            <p className="mb-5 max-w-[60ch] break-words">
               <b>Claude&apos;un notu:</b> {p.claudeNotu}
             </p>
           )}
-
-          {engel && (
-            <div className="mb-5 flex gap-3 rounded-alan bg-beyaz/70 p-4">
-              <TriangleAlert aria-hidden className="mt-0.5 size-5 shrink-0" />
-              <div className="min-w-0">
-                <p className="font-bold">Onaylanabilmesi için düzelmesi gereken:</p>
-                <ul className="mt-1 list-disc space-y-1 pl-5">
-                  {denetim.hatalar.map((h) => (
-                    <li key={h}>{h}</li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-          )}
+          <Dikkat baslik="Onaylanabilmesi için düzelmesi gereken:" liste={denetim.hatalar} />
+          <Dikkat baslik="Bu video daha önce kullanılmış:" liste={onceki} />
+          <Dikkat baslik="Bilmen gereken:" liste={denetim.uyarilar} />
 
           <div className="flex flex-wrap items-start gap-2.5">
             {!engel && (
-              <EylemFormu eylem={onayla} gizli={{ id: p.id, surum: p.surum, ...(hemen ? { simdi: 1 } : {}) }} className="max-sm:w-full">
-                <GonderDugmesi tur="sariUstu" className="max-sm:w-full" bekleyen="Onaylanıyor">
-                  {hemen ? "Onayla, şimdi yayınla" : `Onayla, ${okunakliZamanda(p.zaman!, dilim, simdi)} yayınla`}
-                </GonderDugmesi>
-              </EylemFormu>
+              <OnayFormu gizli={{ id: p.id, surum: p.surum, ...(hemen ? { simdi: 1 } : {}) }}>
+                {hepsiElle ? "Onayla" : hemen ? "Onayla, şimdi yayınla" : `Onayla, ${okunakliZamanda(p.zaman!, dilim, simdi)} yayınla`}
+              </OnayFormu>
             )}
             <Link href={`/paylasimlar/${p.id}/duzenle`} className={dugmeSinifi("sariUstuCerceve", false, "max-sm:flex-1")}>
               <Pencil aria-hidden className="size-[18px]" />
@@ -92,18 +107,10 @@ export function OnayKarti({ paylasim: p, denetim, dilim, simdi, sayfada = false 
 
         {/* Geniş ekranda metin videonun yanında açık durur: karar vermeden önce okunacak şey odur. */}
         {!sayfada && (
-          <div className="relative hidden min-h-[320px] xl:col-start-3 xl:row-span-2 xl:row-start-1 xl:block">
-            <div className="absolute inset-0 rounded-[14px] border border-cizgi bg-yuzey text-metin has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-[var(--odak)]">
-              <div
-                role="region"
-                aria-label="Metinler ve etiketler"
-                tabIndex={0}
-                className="h-full overflow-y-auto rounded-[13px] p-5 pb-9 outline-none [mask-image:linear-gradient(to_bottom,black_calc(100%-36px),transparent)]"
-              >
-                <Uyarilar liste={denetim.uyarilar} />
-                <MetinSutunu hedefler={p.hedefler} />
-              </div>
-            </div>
+          <div className="relative hidden min-h-[360px] xl:col-start-3 xl:row-span-2 xl:row-start-1 xl:block">
+            <KayanMetin ad="Metinler ve etiketler">
+              <MetinSutunu hedefler={p.hedefler} />
+            </KayanMetin>
           </div>
         )}
       </div>
@@ -114,7 +121,6 @@ export function OnayKarti({ paylasim: p, denetim, dilim, simdi, sayfada = false 
           <ChevronDown aria-hidden className="size-6 transition-transform group-open:rotate-180" />
         </summary>
         <div className="px-4 pb-5 sm:px-[26px] sm:pb-[26px]">
-          <Uyarilar liste={denetim.uyarilar} />
           <MetinOnizleme hedefler={p.hedefler} />
         </div>
       </details>
@@ -122,14 +128,20 @@ export function OnayKarti({ paylasim: p, denetim, dilim, simdi, sayfada = false 
   );
 }
 
-function Uyarilar({ liste }: { liste: string[] }) {
+function Dikkat({ baslik, liste }: { baslik: string; liste: string[] }) {
   if (!liste.length) return null;
   return (
-    <ul className="mb-4 list-disc space-y-1 pl-5">
-      {liste.map((u) => (
-        <li key={u}>{u}</li>
-      ))}
-    </ul>
+    <div className="mb-5 flex gap-3 rounded-alan bg-beyaz/70 p-4">
+      <TriangleAlert aria-hidden className="mt-0.5 size-5 shrink-0" />
+      <div className="min-w-0">
+        <p className="font-bold">{baslik}</p>
+        <ul className="mt-1 list-disc space-y-1 pl-5 break-words">
+          {liste.map((m) => (
+            <li key={m}>{m}</li>
+          ))}
+        </ul>
+      </div>
+    </div>
   );
 }
 

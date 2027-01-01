@@ -32,9 +32,9 @@ export function SayfaBasligi(p: { baslik: string; alt?: React.ReactNode; geri?: 
   );
 }
 
-export function Bolum(p: { baslik: string; alt?: React.ReactNode; sag?: React.ReactNode; children: React.ReactNode; className?: string }) {
+export function Bolum(p: { id?: string; baslik: string; alt?: React.ReactNode; sag?: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
-    <section className={p.className ?? "mt-10"}>
+    <section id={p.id} className={p.className ?? "mt-10"}>
       <div className="mb-2 flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <div className="min-w-0 pb-1">
           <h2 className="text-bolum">{p.baslik}</h2>
@@ -158,7 +158,7 @@ export function HesapResmi({
 /** Platform simgesi ve hesabın adı yan yana */
 export function HesapAdi({ hesap, boyut = 26 }: { hesap: { platform: Platform; ad: string; kullaniciAdi?: string | null }; boyut?: number }) {
   return (
-    <span className="inline-flex min-w-0 items-center gap-2 font-semibold">
+    <span className="inline-flex max-w-full min-w-0 items-center gap-2 font-semibold">
       <PlatformIkonu platform={hesap.platform} boyut={boyut} />
       <span className="sr-only">{PLATFORM_ADI[hesap.platform]}: </span>
       <span className="truncate">{hesap.kullaniciAdi ?? hesap.ad}</span>

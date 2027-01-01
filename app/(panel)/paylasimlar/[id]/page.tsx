@@ -1,22 +1,25 @@
-import { CalendarClock, Pencil, Zap } from "lucide-react";
+import { CalendarClock, Pencil } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Canli } from "@/bilesenler/canli";
-import { dugmeSinifi } from "@/bilesenler/dugme";
+import { CapayaGit } from "@/bilesenler/capaya-git";
+import { dugmeSinifi, type DugmeTuru } from "@/bilesenler/dugme";
 import { EylemFormu, GonderDugmesi } from "@/bilesenler/eylem-formu";
 import { HedefKarti } from "@/bilesenler/hedef-karti";
 import { KareTamamla } from "@/bilesenler/kare-tamamla";
 import { OnayKarti } from "@/bilesenler/onay-karti";
 import { Bolum, DurumHapi, SayfaBasligi } from "@/bilesenler/parcalar";
 import { EylemPenceresi } from "@/bilesenler/pencere";
+import { SimdiYayinla } from "@/bilesenler/simdi-yayinla";
 import { VideoYani } from "@/bilesenler/video-yani";
 import { ayarOku } from "@/lib/ayarlar";
 import { eksikKareler } from "@/lib/eksik-kareler";
+import { sendenBekliyor } from "@/lib/masa";
 import { paylasimOlaylari } from "@/lib/olay";
-import { denetle, paylasimGetir, type PaylasimTam } from "@/lib/paylasimlar";
+import { denetle, oncekiYayinlar, paylasimGetir, type PaylasimTam } from "@/lib/paylasimlar";
 import { yoneticiGerekli } from "@/lib/yonetici";
-import { okunakliZaman, sureMetni } from "@/lib/zaman";
+import { buyukBasla, okunakliZaman, okunakliZamanda, sureMetni } from "@/lib/zaman";
 import { geriGonder, iptalEt, onayla } from "../eylemler";
 
 export const metadata: Metadata = { title: "Paylaşım" };
@@ -30,8 +33,11 @@ export default async function PaylasimSayfasi({ params }: { params: Promise<{ id
   if (!p) notFound();
   const simdi = new Date();
   const onayda = p.durum === "onay_bekliyor";
+  const onceki = onayda ? (await oncekiYayinlar([p], dilim)).get(p.id) : undefined;
   const bekleyenVar = p.hedefler.some((h) => ["bekliyor", "hata", "elle_bekliyor"].includes(h.durum));
   const canli = ["yayinlaniyor", "sirada"].includes(p.genel);
+  // Yöneticinin iş yapacağı hesap aranmasın, en üstte dursun.
+  const hedefler = [...p.hedefler].sort((a, b) => Number(sendenBekliyor(b)) - Number(sendenBekliyor(a)));
 
   return (
     <>
@@ -54,7 +60,11 @@ export default async function PaylasimSayfasi({ params }: { params: Promise<{ id
         }
       />
 
-      {onayda ? <OnayKarti key={p.surum} paylasim={p} denetim={denetle(p.video, p.hedefler)} dilim={dilim} simdi={simdi} sayfada /> : <KararKutusu paylasim={p} dilim={dilim} simdi={simdi} />}
+      {onayda ? (
+        <OnayKarti key={p.surum} paylasim={p} denetim={denetle(p.video, p.hedefler)} onceki={onceki} dilim={dilim} simdi={simdi} sayfada />
+      ) : (
+        <KararKutusu paylasim={p} dilim={dilim} simdi={simdi} />
+      )}
 
       {!onayda && (
         <div className="mt-8 grid items-start gap-7 lg:grid-cols-[230px_minmax(0,1fr)]">
@@ -65,12 +75,13 @@ export default async function PaylasimSayfasi({ params }: { params: Promise<{ id
             {p.video.sureSn ? <span className="block text-ikincil">{sureMetni(p.video.sureSn)}</span> : null}
           </VideoYani>
 
-          <Bolum className="min-w-0" baslik="Hesaplar">
+          <Bolum className="" baslik="Hesaplar">
             <ul className="kart satirlar overflow-hidden">
-              {p.hedefler.map((h) => (
-                <HedefKarti key={h.id} hedef={h} video={p.video} paylasimId={p.id} dilim={dilim} simdi={simdi} metinAcik={h.durum === "bekliyor"} />
+              {hedefler.map((h) => (
+                <HedefKarti key={h.id} hedef={h} paylasim={p} dilim={dilim} simdi={simdi} metinAcik={h.durum === "bekliyor"} />
               ))}
             </ul>
+            <CapayaGit />
           </Bolum>
         </div>
       )}
@@ -83,7 +94,7 @@ export default async function PaylasimSayfasi({ params }: { params: Promise<{ id
                 <time dateTime={o.zaman.toISOString()} className="w-[172px] shrink-0 text-kucuk text-ikincil">
                   {okunakliZaman(o.zaman, dilim, simdi)}
                 </time>
-                <p className="min-w-0 flex-1 basis-[240px]">
+                <p className="min-w-0 flex-1 basis-[240px] break-words">
                   <b>{KIM[o.kim]}:</b> {o.metin}
                 </p>
               </li>
@@ -114,30 +125,40 @@ export default async function PaylasimSayfasi({ params }: { params: Promise<{ id
 
 /** Onay dışındaki durumlarda yöneticinin yapabilecekleri */
 function KararKutusu({ paylasim: p, dilim, simdi }: { paylasim: PaylasimTam; dilim: string; simdi: Date }) {
-  const duzenle = (
-    <Link href={`/paylasimlar/${p.id}/duzenle`} className={dugmeSinifi("cerceve")}>
+  const duzenle = (tur: DugmeTuru) => (
+    <Link href={`/paylasimlar/${p.id}/duzenle`} className={dugmeSinifi(tur, false, "max-sm:flex-1")}>
       <Pencil aria-hidden className="size-[18px]" />
       Düzenle
     </Link>
   );
-  const onayDugmesi = (ad: string, simdiYayinla: boolean) => (
-    <EylemFormu eylem={onayla} gizli={{ id: p.id, surum: p.surum, ...(simdiYayinla ? { simdi: 1 } : {}) }}>
-      <GonderDugmesi bekleyen="Onaylanıyor">{ad}</GonderDugmesi>
-    </EylemFormu>
-  );
-  const ileride = Boolean(p.zaman && p.zaman > simdi);
+  // İleri bir saati olan paylaşım onaylanınca saatini bekler; saati olmayan hemen çıkar, o yüzden önce sorulur.
+  const ileride = p.zaman && p.zaman > simdi ? p.zaman : null;
+  const onay = (ad: string, tur: DugmeTuru) =>
+    ileride ? (
+      <EylemFormu eylem={onayla} gizli={{ id: p.id, surum: p.surum }} className="max-sm:w-full">
+        <GonderDugmesi tur={tur} className="max-sm:w-full" bekleyen="Onaylanıyor">
+          {ad}, {okunakliZamanda(ileride, dilim, simdi)} yayınla
+        </GonderDugmesi>
+      </EylemFormu>
+    ) : (
+      <SimdiYayinla paylasim={p} ad={`${ad}, şimdi yayınla`} tur={tur} />
+    );
 
   if (p.durum === "duzeltme") {
     return (
       <section className="kart p-5 sm:p-6">
-        <h2 className="text-bolum">Claude&apos;dan düzeltme bekliyor</h2>
-        <p className="mt-2 max-w-[62ch]">
-          <b>Notun:</b> {p.yoneticiNotu}
+        <h2 className="text-bolum">{p.yoneticiNotu ? "Claude'dan düzeltme bekliyor" : "Yayını durdurdun"}</h2>
+        {p.yoneticiNotu && (
+          <p className="mt-2 max-w-[62ch] break-words">
+            <b>Notun:</b> {p.yoneticiNotu}
+          </p>
+        )}
+        <p className="mt-1 max-w-[62ch] text-ikincil">
+          {p.yoneticiNotu ? 'Claude\'a "geri gönderdiklerime bak" dediğinde bu notu okur ve paylaşımı düzeltilmiş hâliyle önüne getirir.' : "Sen yeniden onaylayana kadar hiçbir yerde yayınlanmaz."}
         </p>
-        <p className="mt-1 max-w-[62ch] text-ikincil">Claude&apos;a &quot;geri gönderdiklerime bak&quot; dediğinde bu notu okur ve paylaşımı düzeltilmiş hâliyle önüne getirir.</p>
         <div className="mt-5 flex flex-wrap items-start gap-2.5">
-          {duzenle}
-          {onayDugmesi(ileride ? "Bu hâliyle onayla" : "Bu hâliyle şimdi yayınla", !ileride)}
+          {duzenle("ana")}
+          {onay("Bu hâliyle onayla", "cerceve")}
         </div>
       </section>
     );
@@ -148,8 +169,8 @@ function KararKutusu({ paylasim: p, dilim, simdi }: { paylasim: PaylasimTam; dil
         <h2 className="text-bolum">Bu bir taslak</h2>
         <p className="mt-2 text-ikincil">Sen onaylayana kadar hiçbir yerde yayınlanmaz.</p>
         <div className="mt-5 flex flex-wrap items-start gap-2.5">
-          {onayDugmesi(ileride ? "Onayla ve planla" : "Onayla, şimdi yayınla", !ileride)}
-          {duzenle}
+          {onay("Onayla", "ana")}
+          {duzenle("cerceve")}
         </div>
       </section>
     );
@@ -157,30 +178,17 @@ function KararKutusu({ paylasim: p, dilim, simdi }: { paylasim: PaylasimTam; dil
   if (p.genel === "planlandi") {
     return (
       <section className="kart p-5 sm:p-6">
-        <h2 className="flex items-center gap-3 text-bolum">
-          <CalendarClock aria-hidden className="size-6 shrink-0 text-ikincil" />
-          {okunakliZaman(p.zaman!, dilim, simdi)} yayınlanacak
+        <h2 className="flex gap-3 text-bolum">
+          <CalendarClock aria-hidden className="mt-0.5 size-6 shrink-0 text-ikincil" />
+          {buyukBasla(okunakliZamanda(p.zaman!, dilim, simdi))} yayınlanacak
         </h2>
         <p className="mt-2 text-ikincil">{p.onaylayan === "marka_kurali" ? "Bu marka onaysız yayına açık olduğu için kendiliğinden planlandı." : "Onayladın, saatini bekliyor."}</p>
-        <div className="mt-5 flex flex-wrap items-start gap-2.5">
-          {duzenle}
-          <EylemPenceresi
-            dugme={
-              <>
-                <Zap aria-hidden className="size-[18px]" />
-                Şimdi yayınla
-              </>
-            }
-            baslik="Saati beklemeden yayınlansın mı?"
-            eylem={onayla}
-            gizli={{ id: p.id, surum: p.surum, simdi: 1 }}
-            onayYazisi="Evet, şimdi yayınla"
-          >
-            Bütün hesaplarda yayın hemen başlar ve geri alınamaz.
-          </EylemPenceresi>
-          <EylemPenceresi dugme="Yayını durdur" baslik="Yayın durdurulsun mu?" eylem={geriGonder} gizli={{ id: p.id, surum: p.surum }} onayYazisi="Durdur ve geri gönder">
-            <p>Paylaşım düzeltilmek üzere Claude&apos;a döner, sen yeniden onaylayana kadar yayınlanmaz.</p>
-            <textarea name="not" required maxLength={1000} aria-label="Düzeltme notun" placeholder="Neyi değiştirsin?" className="alan mt-4 text-metin" />
+        <div className="mt-5 flex flex-wrap items-start gap-2.5 max-sm:*:flex-1">
+          {duzenle("cerceve")}
+          <SimdiYayinla paylasim={p} ad="Şimdi yayınla" />
+          <EylemPenceresi dugme="Yayını durdur" baslik="Yayın durdurulsun mu?" eylem={geriGonder} gizli={{ id: p.id, surum: p.surum }} onayYazisi="Yayını durdur">
+            <p>Sen yeniden onaylayana kadar yayınlanmaz. Claude&apos;un bir şeyi değiştirmesini istiyorsan yaz; istemiyorsan boş bırak.</p>
+            <textarea name="not" maxLength={1000} aria-label="Düzeltme notun (istersen)" placeholder="Neyi değiştirsin? (istersen)" className="alan mt-4 text-metin" />
           </EylemPenceresi>
         </div>
       </section>

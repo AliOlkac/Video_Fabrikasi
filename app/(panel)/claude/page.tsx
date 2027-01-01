@@ -13,7 +13,7 @@ import { mcpAdresi } from "@/lib/mcp/adres";
 import { claudeBaglantilari, type ClaudeBaglantisi } from "@/lib/mcp/jetonlar";
 import { sonOlaylar } from "@/lib/olay";
 import { yoneticiGerekli } from "@/lib/yonetici";
-import { cumledeZaman, okunakliZaman } from "@/lib/zaman";
+import { buyukBasla, cumledeZaman, okunakliZaman } from "@/lib/zaman";
 import { AnahtarFormu } from "./anahtar-formu";
 import { baglantiyiKapat } from "./eylemler";
 
@@ -21,7 +21,7 @@ export const metadata: Metadata = { title: "Claude" };
 
 const ORNEKLER = [
   "Video Fabrikası panelimin durumuna bak, bugün ne yapmam gerekiyor?",
-  "Şu videoyu panele ekle, dört hesabım için de metinlerini yaz ve yarın akşam 19.30'a onayıma gönder.",
+  "Şu videoyu panele ekle, dört hesabım için metinlerini yaz; yarın akşam 19:30 için hazırla, onayıma gönder.",
   "Onay bekleyen paylaşımın YouTube başlığını daha merak uyandırıcı yap.",
   "Son 30 günde en çok ne izlendi? Sıradaki üç video için buna göre öneri ver.",
 ];
@@ -166,8 +166,8 @@ function Baglanti({ b, dilim, simdi }: { b: ClaudeBaglantisi; dilim: string; sim
       <div className="min-w-0 flex-1 basis-[200px]">
         <p className="truncate font-bold">{b.istemciAdi}</p>
         <p className="text-kucuk text-ikincil">
-          {anahtar ? "Anahtar, " : ""}
-          {b.sonKullanim ? `Son kullanım: ${cumledeZaman(b.sonKullanim, dilim, simdi)}` : `${okunakliZaman(b.olusturuldu, dilim, simdi)} eklendi, henüz kullanılmadı`}
+          {anahtar ? "Anahtar. " : ""}
+          {b.sonKullanim ? `Son kullanım: ${cumledeZaman(b.sonKullanim, dilim, simdi)}` : `${buyukBasla(cumledeZaman(b.olusturuldu, dilim, simdi))} eklendi, henüz kullanılmadı`}
         </p>
       </div>
       <EylemPenceresi

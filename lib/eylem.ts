@@ -4,10 +4,13 @@ import { unstable_rethrow } from "next/navigation";
 import { gosterilecekHata } from "./hata";
 import { yoneticiGerekli } from "./yonetici";
 
-/** Sunucu işleminin ekrana dönen karşılığı. `sira` aynı mesajın ikinci kez de duyurulmasını sağlar. */
-export type EylemSonucu<V = unknown> = { tamam: boolean; mesaj: string; ayrintilar: string[]; git?: string; veri?: V; sira: number };
+/**
+ * Sunucu işleminin ekrana dönen karşılığı. `sira` aynı mesajın ikinci kez de duyurulmasını
+ * sağlar. `uyari`: iş bitti ama mesaj kötü haber taşıyor.
+ */
+export type EylemSonucu<V = unknown> = { tamam: boolean; mesaj: string; ayrintilar: string[]; uyari?: boolean; git?: string; veri?: V; sira: number };
 
-type Cikti<V> = string | { mesaj?: string; git?: string; veri?: V } | void;
+type Cikti<V> = string | { mesaj?: string; uyari?: boolean; git?: string; veri?: V } | void;
 
 /**
  * Bütün sunucu işlemlerinin ortak kabı: önce oturuma bakar, işi yapar, ekranı

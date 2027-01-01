@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { adresiDenetle, acikAdresMi } from "@/lib/guvenlik/guvenli-indir";
 import { oturumGecerliMi, oturumUret, sifreDogruMu } from "@/lib/guvenlik/oturum";
 import { coz, sifrele } from "@/lib/guvenlik/sifreleme";
-import { metinSorunlari, metniDuzenle, tamMetin } from "@/lib/metin";
+import { etiketleriAyir, kisalt, metinSorunlari, metniDuzenle, tamMetin } from "@/lib/metin";
 import { mp4Bilgisi } from "@/lib/mp4";
 import { ortamDurumu, ortamHazir } from "@/lib/ortam";
 import { metindenZamana, okunakliZaman, yerelGirdi } from "@/lib/zaman";
@@ -76,8 +76,20 @@ describe("metin kuralları", () => {
       .map((s) => s.mesaj)
       .join("\n");
 
+  it("görünmeyen karakterleri ve uzun boşlukları atar, emojilere dokunmaz", () => {
+    const aile = "👨\u200d👩\u200d👧";
+    expect(metniDuzenle("tiktok", m({ aciklama: `A\u202eB\u200b${aile}  \n\n\n\n\n\n\nSon\u2066` })).aciklama).toBe(`AB${aile}\n\n\nSon`);
+    expect(kisalt("Kısa", 10)).toBe("Kısa");
+    expect(kisalt(`abc${aile}def`, 8)).toBe("abc…");
+    expect(kisalt("Uzun bir başlık yazısı", 10)).toBe("Uzun bir…");
+  });
+
   it("etiketleri platforma göre yazar ve yinelemez", () => {
-    expect(tamMetin("tiktok", metniDuzenle("tiktok", m({ aciklama: "Selam #Bilim", etiketler: ["#bilim", "Uzay, gezegen", "İnsan"] })))).toBe("Selam #Bilim\n\n#Uzay #gezegen #İnsan");
+    expect(tamMetin("tiktok", metniDuzenle("tiktok", m({ aciklama: "Selam #Bilim", etiketler: ["#bilim", "Uzay, gezegen", "İnsan", "çizgi film", "#a #b"] })))).toBe(
+      "Selam #Bilim\n\n#Uzay #gezegen #İnsan #çizgifilm #a #b",
+    );
+    expect(etiketleriAyir("tiktok", "#çizgi film, futbol  #gol")).toEqual(["çizgi", "film", "futbol", "gol"]);
+    expect(etiketleriAyir("youtube", "çizgi film, futbol , #gol")).toEqual(["çizgi film", "futbol", "gol"]);
     expect(metniDuzenle("youtube", m({ etiketler: ["#uzay", "kara delik, kara delik"], baslik: "A <b>\n c" }))).toMatchObject({ etiketler: ["uzay", "kara delik"], baslik: "A b c" });
   });
 

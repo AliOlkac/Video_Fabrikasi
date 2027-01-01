@@ -23,6 +23,7 @@ type Ozellik = {
 /** Geri dönüşü olmayan ya da açıklama isteyen işler için küçük pencere. */
 export function EylemPenceresi(p: Ozellik) {
   const ref = useRef<HTMLDialogElement>(null);
+  const vazgec = useRef<HTMLButtonElement>(null);
   const baslikId = useId();
 
   useLayoutEffect(() => {
@@ -30,9 +31,15 @@ export function EylemPenceresi(p: Ozellik) {
     return () => pencere?.close();
   }, []);
 
+  function ac() {
+    ref.current?.showModal();
+    // Yazılacak bir şey yoksa Enter'a yanlışlıkla basmak işi yapmasın: odak "vazgeç"te başlar.
+    if (!ref.current?.querySelector("textarea, select, input:not([type=hidden])")) vazgec.current?.focus();
+  }
+
   return (
     <>
-      <Dugme tur={p.dugmeTuru ?? "cerceve"} kucuk={p.dugmeKucuk} className={p.dugmeSinif} aria-label={p["aria-label"]} onClick={() => ref.current?.showModal()}>
+      <Dugme tur={p.dugmeTuru ?? "cerceve"} kucuk={p.dugmeKucuk} className={p.dugmeSinif} aria-label={p["aria-label"]} onClick={ac}>
         {p.dugme}
       </Dugme>
       <dialog
@@ -48,7 +55,7 @@ export function EylemPenceresi(p: Ozellik) {
           <div className="mt-2 text-ikincil">{p.children}</div>
           <div className="mt-6 flex flex-wrap gap-2.5">
             <GonderDugmesi tur={p.onayTuru ?? "ana"}>{p.onayYazisi}</GonderDugmesi>
-            <Dugme tur="yumusak" onClick={() => ref.current?.close()}>
+            <Dugme ref={vazgec} tur="yumusak" onClick={() => ref.current?.close()}>
               {p.vazgecYazisi ?? "Vazgeç"}
             </Dugme>
           </div>

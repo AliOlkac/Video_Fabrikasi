@@ -19,7 +19,7 @@ import { PLATFORM_ADI, PLATFORMDA } from "@/lib/platformlar/tipler";
 import { uygulamaDurumlari } from "@/lib/uygulamalar";
 import { yoneticiGerekli } from "@/lib/yonetici";
 import { okunakliZaman } from "@/lib/zaman";
-import { hesabiKaldir, markasiniKaydet, simdiKontrolEt } from "../eylemler";
+import { hesabiKaldir, hesabiKaydet, simdiKontrolEt } from "../eylemler";
 
 export const metadata: Metadata = { title: "Hesap" };
 
@@ -130,7 +130,13 @@ export default async function HesapSayfasi({ params }: { params: Promise<{ id: s
           )}
         </section>
 
-        <EylemFormu key={h.markaId ?? "yok"} eylem={markasiniKaydet} gizli={{ id: h.id }} className="kart p-5 sm:p-6">
+        <EylemFormu key={`${h.markaId ?? "yok"}:${h.ad}`} eylem={hesabiKaydet} gizli={{ id: h.id }} className="kart p-5 sm:p-6">
+          {!otomatik && (
+            <div className="mb-5">
+              <Etiket id="ad">{h.platform === "facebook" ? "Sayfanın adı" : "Kullanıcı adı"}</Etiket>
+              <input id="ad" name="ad" required maxLength={200} autoCapitalize="none" autoCorrect="off" spellCheck={false} defaultValue={h.kullaniciAdi ?? h.ad} className="alan" />
+            </div>
+          )}
           <Etiket id="marka" yardim="Claude metinleri bu markanın diline ve kurallarına göre yazar. Onay kuralı da markadan gelir.">
             Marka
           </Etiket>

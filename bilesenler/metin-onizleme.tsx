@@ -1,3 +1,5 @@
+import { Fragment } from "react";
+import { ayarOzeti } from "@/lib/hedef-ozeti";
 import { tamMetin } from "@/lib/metin";
 import type { HedefTam } from "@/lib/paylasimlar";
 import { PLATFORM_ADI } from "@/lib/platformlar/tipler";
@@ -32,19 +34,14 @@ export function MetinOnizleme({ hedefler }: { hedefler: HedefTam[] }) {
             ))}
           </h3>
           {k.baslik && <p className="mt-4 text-orta font-bold break-words">{k.baslik}</p>}
-          <MetinGovdesi metin={k.metin} />
-          {k.etiketler.length > 0 && (
-            <p className="mt-3 text-kucuk text-ikincil">
-              <b>Arama etiketleri:</b> {k.etiketler.join(", ")}
-            </p>
-          )}
+          <KutuIci kutu={k} />
         </article>
       ))}
     </div>
   );
 }
 
-/** Aynı metinlerin dar sütuna sığan hâli: hesap adları yerine platform simgeleri, tek kaydırma alanı */
+/** Aynı metinlerin dar sütuna sığan hâli: hesap adları yerine platform simgeleri */
 export function MetinSutunu({ hedefler }: { hedefler: HedefTam[] }) {
   return (
     <div className="satirlar">
@@ -57,22 +54,55 @@ export function MetinSutunu({ hedefler }: { hedefler: HedefTam[] }) {
             <span className="ml-1">{k.hedefler.map((h) => PLATFORM_ADI[h.platform]).join(", ")}</span>
           </h3>
           {k.baslik && <p className="mt-2.5 font-bold break-words">{k.baslik}</p>}
-          <MetinGovdesi metin={k.metin} tam />
-          {k.etiketler.length > 0 && (
-            <p className="mt-2.5 text-kucuk text-ikincil">
-              <b>Arama etiketleri:</b> {k.etiketler.join(", ")}
-            </p>
-          )}
+          <KutuIci kutu={k} />
         </article>
       ))}
     </div>
   );
 }
 
-export function MetinGovdesi({ metin, tam }: { metin: string; tam?: boolean }) {
+function KutuIci({ kutu: k }: { kutu: Kutu }) {
+  return (
+    <>
+      <MetinGovdesi metin={k.metin} />
+      {k.etiketler.length > 0 && <AramaEtiketleri etiketler={k.etiketler} />}
+      <div className="mt-3 space-y-1">
+        {k.hedefler.map((h) => (
+          <AyarSatirlari key={h.id} hedef={h} ad={k.hedefler.length > 1 ? PLATFORM_ADI[h.platform] : undefined} />
+        ))}
+      </div>
+    </>
+  );
+}
+
+export function AramaEtiketleri({ etiketler }: { etiketler: string[] }) {
+  return (
+    <p className="mt-3 text-kucuk break-words text-ikincil">
+      <b>Arama etiketleri:</b> {etiketler.join(", ")}
+    </p>
+  );
+}
+
+/** Görünürlük, kategori gibi seçimler tek satırda; alışılmışın dışındakiler koyu */
+export function AyarSatirlari({ hedef: h, ad }: { hedef: HedefTam; ad?: string }) {
+  return (
+    <p className="text-kucuk text-ikincil">
+      {ad && <b>{ad}: </b>}
+      {ayarOzeti(h).map((a, i) => (
+        <Fragment key={a.metin}>
+          {i > 0 && " · "}
+          {a.onemli ? <b className="text-metin">{a.metin}</b> : a.metin}
+        </Fragment>
+      ))}
+    </p>
+  );
+}
+
+/** Metin hiçbir yerde kısaltılmaz: onaylanan, sonuna kadar görünen metindir. */
+export function MetinGovdesi({ metin }: { metin: string }) {
   if (!metin) return <p className="text-ikincil not-first:mt-3">Açıklama yok.</p>;
   return (
-    <p className={`not-first:mt-3 break-words whitespace-pre-wrap ${tam ? "" : "max-h-[340px] overflow-y-auto"}`}>
+    <p className="break-words whitespace-pre-wrap not-first:mt-3">
       {metin.split(/(#[\p{L}\p{N}_]+)/gu).map((parca, i) =>
         parca.startsWith("#") && parca.length > 1 ? (
           <span key={i} className="font-semibold text-mavi">

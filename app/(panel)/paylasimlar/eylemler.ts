@@ -2,8 +2,9 @@
 
 import { ayarOku } from "@/lib/ayarlar";
 import { alan, eylem, type EylemSonucu } from "@/lib/eylem";
-import { gosterilecekHata, IsKurali, SurumDegisti } from "@/lib/hata";
+import { gosterilecekHata, hataMetni, IsKurali, SurumDegisti } from "@/lib/hata";
 import { paylasimFormu } from "@/lib/girdi";
+import { kisalt } from "@/lib/metin";
 import {
   hedefiTamamla,
   hedefiYenidenDene,
@@ -14,12 +15,22 @@ import {
   paylasimIptal,
   paylasimOlustur,
   paylasimOnayla,
+  paylastimiGeriAl,
+  uyariyiGordum,
   type PaylasimTam,
 } from "@/lib/paylasimlar";
 import { PLATFORM_ADI } from "@/lib/platformlar/tipler";
-import { buyukBasla, metindenZamana, okunakliZamanda } from "@/lib/zaman";
+import { metindenZamana, okunakliZamanda } from "@/lib/zaman";
 
 const surumOku = (form: FormData) => Number(alan(form, "surum")) || 0;
+
+/** Hangi paylaşımın onaylandığı mesajda yazar: kart o an yerini sıradakine bırakır. */
+function onayMesaji(p: PaylasimTam, dilim: string): string {
+  const elle = p.hedefler.every((h) => h.hesap.baglantiTuru === "elle");
+  const ad = `"${kisalt(p.ad, 40)}" onaylandı`;
+  if (p.zaman && p.zaman > new Date()) return `${ad}, ${okunakliZamanda(p.zaman, dilim)} ${elle ? "paylaşman için hazır olacak" : "yayınlanacak"}.`;
+  return elle ? `${ad}, paylaşman için hazırlanıyor.` : `${ad}, yayın başlıyor.`;
+}
 
 /** Ekrandaki sürüm onaylanır. `simdi` gelirse planlanan saat beklenmez, `zaman` gelirse yeni saat kullanılır. */
 export async function onayla(form: FormData): Promise<EylemSonucu> {
@@ -29,14 +40,14 @@ export async function onayla(form: FormData): Promise<EylemSonucu> {
     const zaman = yazilan ? metindenZamana(yazilan, dilim) : undefined;
     if (zaman === null) throw new IsKurali("Saati okuyamadım. Tarihi ve saati yeniden seç.");
     const p = await paylasimOnayla(alan(form, "id"), surumOku(form), { simdi: alan(form, "simdi") === "1", zaman });
-    return p.zaman && p.zaman > new Date() ? `Onaylandı. ${buyukBasla(okunakliZamanda(p.zaman, dilim))} yayınlanacak.` : "Onaylandı, yayın başlıyor.";
+    return onayMesaji(p, dilim);
   });
 }
 
 export async function geriGonder(form: FormData): Promise<EylemSonucu> {
   return eylem(async () => {
-    await paylasimGeriGonder(alan(form, "id"), surumOku(form), alan(form, "not"));
-    return "Geri gönderildi. Claude notunu görecek.";
+    const p = await paylasimGeriGonder(alan(form, "id"), surumOku(form), alan(form, "not"));
+    return p.yoneticiNotu ? "Geri gönderildi. Claude notunu görecek." : "Yayın durduruldu. Sen yeniden onaylayana kadar yayınlanmaz.";
   });
 }
 
@@ -57,8 +68,24 @@ export async function yenidenDene(form: FormData): Promise<EylemSonucu> {
 
 export async function paylastim(form: FormData): Promise<EylemSonucu> {
   return eylem(async () => {
-    await hedefiTamamla(alan(form, "hedef"), alan(form, "baglanti"));
-    return "Paylaşıldı olarak işaretlendi.";
+    const hedefId = alan(form, "hedef");
+    const baglanti = alan(form, "baglanti");
+    await hedefiTamamla(hedefId, baglanti);
+    return baglanti.trim() ? "Bağlantı kaydedildi." : "Paylaşıldı olarak işaretlendi.";
+  });
+}
+
+export async function geriAl(form: FormData): Promise<EylemSonucu> {
+  return eylem(async () => {
+    await paylastimiGeriAl(alan(form, "hedef"));
+    return "Geri alındı. Paylaşman yeniden bekleniyor.";
+  });
+}
+
+/** Yayınlanan videonun uyarısı okundu; Masa'daki listeden kalkar. */
+export async function gordum(form: FormData): Promise<EylemSonucu> {
+  return eylem(async () => {
+    await uyariyiGordum(alan(form, "hedef"));
   });
 }
 
@@ -111,6 +138,8 @@ export async function paylasimKaydet(form: FormData): Promise<EylemSonucu> {
       }
     } else {
       p = (await paylasimOlustur({ videoId: y.videoId, zaman, hedefler: y.hedefler, taslak: is === "taslak", tekrarIzni: y.tekrarIzni }, YONETICI)).paylasim;
+      // Düzeltilmiş dosya yeni paylaşımda; takılan eski hedef artık beklenen iş olarak durmasın.
+      if (y.yerine) await hedeftenVazgec(y.yerine).catch((hata) => console.error("Eski hedef kapatılamadı:", hataMetni(hata)));
     }
 
     const git = `/paylasimlar/${p.id}`;
@@ -119,12 +148,12 @@ export async function paylasimKaydet(form: FormData): Promise<EylemSonucu> {
         p = await paylasimOnayla(p.id, p.surum, { simdi: !zaman });
       } catch (hata) {
         // Kayıt duruyor; form yeniden gönderilirse ikinci bir paylaşım açılmasın diye kaydın sayfasına gidilir.
-        return { mesaj: `Kaydedildi ama onaylanamadı: ${gosterilecekHata(hata).mesaj}`, git };
+        return { mesaj: `Kaydedildi ama onaylanamadı: ${gosterilecekHata(hata).mesaj}`, uyari: true, git };
       }
     }
     if (p.durum === "taslak") return { mesaj: "Taslak kaydedildi.", git };
     if (p.durum !== "onaylandi") return { mesaj: "Kaydedildi.", git };
     if (is === "kaydet") return { mesaj: "Değişiklikler kaydedildi.", git };
-    return { mesaj: p.zaman && p.zaman > new Date() ? `Onaylandı. ${buyukBasla(okunakliZamanda(p.zaman, dilim))} yayınlanacak.` : "Onaylandı, yayın başlıyor.", git };
+    return { mesaj: onayMesaji(p, dilim), git };
   });
 }

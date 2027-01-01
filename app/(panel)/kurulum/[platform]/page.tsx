@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { CapayaGit } from "@/bilesenler/capaya-git";
 import { dugmeSinifi, DugmeBag } from "@/bilesenler/dugme";
 import { SayfaBasligi, Uyari } from "@/bilesenler/parcalar";
 import { panelAdresi } from "@/lib/adres";
@@ -79,6 +80,7 @@ export default async function PlatformKurulumu({ params }: { params: Promise<{ p
       {platform === "youtube" && <YoutubeKurulumu adres={adres} durum={durum} />}
       {platform === "tiktok" && <TiktokKurulumu adres={adres} durum={durum} />}
       {platform === "meta" && <MetaKurulumu adres={adres} durum={durum} bitis={bitis} />}
+      <CapayaGit />
     </div>
   );
 }

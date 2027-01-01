@@ -9,7 +9,7 @@ export function AdimListesi({ children }: { children: React.ReactNode }) {
 
 export function Adim({ no, id, baslik, tamam, children }: { no: number; id?: string; baslik: string; tamam?: boolean; children: React.ReactNode }) {
   return (
-    <li id={id} className="kart p-5 target:border-metin sm:p-7">
+    <li id={id} className="kart p-5 data-hedef:border-metin sm:p-7">
       <h2 className="flex items-center gap-3.5 text-orta sm:text-bolum">
         <span aria-hidden className={`grid size-10 shrink-0 place-items-center rounded-full text-govde font-extrabold ${tamam ? "bg-yesil-zemin text-yesil" : "bg-ana text-ana-metin"}`}>
           {tamam ? <Check className="size-5" strokeWidth={3} /> : no}

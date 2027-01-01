@@ -3,10 +3,11 @@
 import { CircleCheck, FileVideo, LoaderCircle, TriangleAlert, Upload, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useId, useRef, useState } from "react";
 import { yuklemeyiBaslat, yuklemeyiBirak, yuklemeyiBitir } from "@/app/(panel)/videolar/eylemler";
 import { boyutMetni, EN_BUYUK_VIDEO, MB } from "@/lib/boyut";
 import { dugmeSinifi } from "./dugme";
+import { useKapanmaUyarisi } from "./kapanma-uyarisi";
 import { kareleriAl } from "./kare";
 import { kareleriGonder } from "./kare-tamamla";
 
@@ -17,10 +18,32 @@ import { kareleriGonder } from "./kare-tamamla";
 
 /** Bundan büyük dosyalar parça parça gider; bağlantı koparsa yalnızca o parça yeniden yüklenir. */
 const PARCALI = 100 * MB;
+/** Bu kadar süre hiç ilerlemeyen yükleme, bağlantıyı bekliyor sayılır. */
+const DURGUN_MS = 15_000;
+/** Bu kadar süre ilerlemeyen yükleme kesilip baştan gönderilir; kitaplığın kendi denemeleri dakikalarca aralanabiliyor. */
+const TAKILDI_MS = 60_000;
 
-type Is = { no: number; ad: string; asama: "sirada" | "yukleniyor" | "denetleniyor" | "bitti" | "hata"; yuzde: number; mesaj?: string; videoId?: string };
-type Baglam = { ekle: (dosyalar: Iterable<File>, markaId?: string) => void };
+type Is = {
+  no: number;
+  ad: string;
+  asama: "sirada" | "yukleniyor" | "denetleniyor" | "bitti" | "hata";
+  yuzde: number;
+  /** İlerlemiyor: internet gitti ya da çok yavaşladı */
+  durgun?: boolean;
+  mesaj?: string;
+  videoId?: string;
+  /** Bitince açılacak forma taşınan ek adres bilgisi */
+  ek?: string;
+};
+type Baglam = { ekle: (dosyalar: Iterable<File>, markaId?: string, ek?: string) => void };
 const YuklemeBaglami = createContext<Baglam>({ ekle: () => {} });
+
+const cevrimiciOlunca = (sinyal: AbortSignal) =>
+  new Promise<void>((tamam) => {
+    if (navigator.onLine || sinyal.aborted) return tamam();
+    window.addEventListener("online", () => tamam(), { once: true, signal: sinyal });
+    sinyal.addEventListener("abort", () => tamam(), { once: true });
+  });
 
 function dosyaTuru(d: File): string | null {
   if (/\.(mov|qt)$/i.test(d.name) || d.type === "video/quicktime") return "video/quicktime";
@@ -32,12 +55,66 @@ export function YuklemeSaglayici({ children }: { children: React.ReactNode }) {
   const [isler, setIsler] = useState<Is[]>([]);
   const sayac = useRef(0);
   const kuyruk = useRef<Promise<void>>(Promise.resolve());
+  const kesiciler = useRef(new Map<number, AbortController>());
   const yol = useRouter();
 
   const degis = useCallback((no: number, y: Partial<Is>) => setIsler((l) => l.map((i) => (i.no === no ? { ...i, ...y } : i))), []);
+  const vazgec = useCallback((no: number) => {
+    kesiciler.current.get(no)?.abort();
+    setIsler((l) => l.filter((i) => i.no !== no));
+  }, []);
+
+  /** Dosyayı gönderir; bağlantı gidip gelirse kaldığı yerden ya da baştan sürdürür. */
+  const gonder = useCallback(
+    async (no: number, id: string, hedef: string, dosya: File, tur: string, vazgecildi: AbortSignal) => {
+      const { uploadPresigned } = await import("@vercel/blob/client");
+      for (;;) {
+        const kes = new AbortController();
+        const birak = () => kes.abort();
+        vazgecildi.addEventListener("abort", birak);
+        let takildi = false;
+        let son = Date.now();
+        const nobet = setInterval(() => {
+          const gecen = Date.now() - son;
+          degis(no, { durgun: gecen > DURGUN_MS || !navigator.onLine });
+          // İnternet yokken beklemenin anlamı var; geldikten sonra hâlâ ilerlemiyorsa baştan başlanır.
+          if (!navigator.onLine) son = Date.now() - DURGUN_MS;
+          else if (gecen > TAKILDI_MS) {
+            takildi = true;
+            kes.abort();
+          }
+        }, 3000);
+        try {
+          await uploadPresigned(hedef, dosya, {
+            access: "public",
+            handleUploadUrl: "/api/yukleme",
+            clientPayload: id,
+            contentType: tur,
+            multipart: dosya.size > PARCALI,
+            abortSignal: kes.signal,
+            onUploadProgress: ({ percentage }) => {
+              son = Date.now();
+              degis(no, { yuzde: Math.min(99, Math.round(percentage)), durgun: false });
+            },
+          });
+          return;
+        } catch (hata) {
+          if (vazgecildi.aborted || (!takildi && navigator.onLine)) throw hata;
+          await cevrimiciOlunca(vazgecildi);
+          vazgecildi.throwIfAborted();
+        } finally {
+          clearInterval(nobet);
+          vazgecildi.removeEventListener("abort", birak);
+        }
+      }
+    },
+    [degis],
+  );
 
   const yukle = useCallback(
     async (no: number, dosya: File, tur: string, markaId?: string) => {
+      const kesici = kesiciler.current.get(no)!;
+      if (kesici.signal.aborted) return;
       const hata = (mesaj: string) => degis(no, { asama: "hata", mesaj });
       let yarim: string | null = null;
       try {
@@ -46,15 +123,9 @@ export function YuklemeSaglayici({ children }: { children: React.ReactNode }) {
         const { id, yol: hedef } = yer.veri;
         yarim = id;
         degis(no, { asama: "yukleniyor", videoId: id });
-        const [{ uploadPresigned }, kareler] = await Promise.all([import("@vercel/blob/client"), kareleriAl(dosya)]);
-        await uploadPresigned(hedef, dosya, {
-          access: "public",
-          handleUploadUrl: "/api/yukleme",
-          clientPayload: id,
-          contentType: tur,
-          multipart: dosya.size > PARCALI,
-          onUploadProgress: ({ percentage }) => degis(no, { yuzde: Math.min(99, Math.round(percentage)) }),
-        });
+        const kareler = await kareleriAl(dosya);
+        kesici.signal.throwIfAborted();
+        await gonder(no, id, hedef, dosya, tur, kesici.signal);
         yarim = null;
         degis(no, { asama: "denetleniyor", yuzde: 100 });
         const sonuc = await yuklemeyiBitir(id);
@@ -63,16 +134,21 @@ export function YuklemeSaglayici({ children }: { children: React.ReactNode }) {
         degis(no, { asama: "bitti" });
         yol.refresh();
       } catch {
+        // Dosya depoya ulaşmış, yalnızca yanıtı yolda kaybolmuş olabilir.
+        if (yarim && !kesici.signal.aborted && (await yuklemeyiBitir(yarim).catch(() => null))?.tamam) {
+          degis(no, { asama: "bitti", yuzde: 100 });
+          return yol.refresh();
+        }
         // Yarım kalan dosya depoda yer ayırmaya devam etmesin; sorun depodaysa nedenini de öğreniriz.
         const neden = yarim ? await yuklemeyiBirak(yarim).catch(() => null) : null;
         hata(neden?.mesaj ?? (yarim ? "Bağlantı koptu. Dosyayı yeniden seçip dene." : "Bağlantı koptu. Videolar sayfasını yenile; dosya depoya ulaştıysa orada görünür."));
       }
     },
-    [degis, yol],
+    [degis, gonder, yol],
   );
 
   const ekle = useCallback(
-    (dosyalar: Iterable<File>, markaId?: string) => {
+    (dosyalar: Iterable<File>, markaId?: string, ek?: string) => {
       for (const dosya of dosyalar) {
         const no = ++sayac.current;
         const tur = dosyaTuru(dosya);
@@ -83,21 +159,18 @@ export function YuklemeSaglayici({ children }: { children: React.ReactNode }) {
             : dosya.size === 0
               ? "Dosya boş."
               : undefined;
-        setIsler((l) => [...l, { no, ad: dosya.name.replace(/\.[^.]+$/, ""), asama: mesaj ? "hata" : "sirada", yuzde: 0, mesaj }]);
+        setIsler((l) => [...l, { no, ad: dosya.name.replace(/\.[^.]+$/, ""), asama: mesaj ? "hata" : "sirada", yuzde: 0, mesaj, ek }]);
+        if (mesaj) continue;
+        kesiciler.current.set(no, new AbortController());
         // Sırayla yüklenir; aynı anda birden çok büyük dosya bağlantıyı tıkar.
-        if (!mesaj) kuyruk.current = kuyruk.current.then(() => yukle(no, dosya, tur!, markaId));
+        kuyruk.current = kuyruk.current.then(() => yukle(no, dosya, tur!, markaId)).finally(() => kesiciler.current.delete(no));
       }
     },
     [yukle],
   );
 
   const suruyor = isler.some((i) => i.asama === "sirada" || i.asama === "yukleniyor" || i.asama === "denetleniyor");
-  useEffect(() => {
-    if (!suruyor) return;
-    const uyar = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", uyar);
-    return () => window.removeEventListener("beforeunload", uyar);
-  }, [suruyor]);
+  useKapanmaUyarisi(suruyor);
 
   return (
     <YuklemeBaglami value={{ ekle }}>
@@ -138,18 +211,29 @@ export function YuklemeSaglayici({ children }: { children: React.ReactNode }) {
                       <span className="w-11 text-right text-kucuk tabular-nums">%{i.yuzde}</span>
                     </div>
                   )}
+                  {i.asama === "yukleniyor" && i.durgun && <p className="mt-1.5 text-kucuk text-kehribar">Bağlantı bekleniyor. Gelince kendiliğinden sürer.</p>}
                   {i.asama === "sirada" && <p className="text-kucuk text-ikincil">Sırada</p>}
                   {i.asama === "denetleniyor" && <p className="text-kucuk text-ikincil">Son denetim yapılıyor</p>}
                   {i.asama === "hata" && <p className="text-kucuk text-kirmizi">{i.mesaj}</p>}
                   {i.asama === "bitti" && (
                     <p className="text-kucuk">
                       Hazır.{" "}
-                      <Link href={`/paylasimlar/yeni?video=${i.videoId}`} className="bag">
+                      <Link href={`/paylasimlar/yeni?video=${i.videoId}${i.ek ? `&${i.ek}` : ""}`} className="bag">
                         Paylaşım hazırla
                       </Link>
                     </p>
                   )}
                 </div>
+                {(i.asama === "sirada" || i.asama === "yukleniyor") && (
+                  <button
+                    type="button"
+                    onClick={() => vazgec(i.no)}
+                    aria-label={`Yüklemeyi iptal et: ${i.ad}`}
+                    className="-my-2 -mr-3 grid size-11 shrink-0 place-items-center rounded-alan text-ikincil hover:text-metin"
+                  >
+                    <X aria-hidden className="size-5" />
+                  </button>
+                )}
               </li>
             ))}
           </ul>
@@ -166,8 +250,8 @@ function Simge({ asama }: { asama: Is["asama"] }) {
   return <LoaderCircle aria-hidden className="mt-0.5 size-5 shrink-0 animate-spin text-ikincil" />;
 }
 
-/** Dosya seçme düğmesi. `alan` verilirse sürükleyip bırakılabilen geniş kutu olur. */
-export function VideoYukle({ markaId, genis = false, tur = "ana" }: { markaId?: string; genis?: boolean; tur?: "ana" | "cerceve" }) {
+/** Dosya seçme düğmesi. `genis` verilirse sürükleyip bırakılabilen geniş kutu olur. */
+export function VideoYukle({ markaId, ek, genis = false, tur = "ana" }: { markaId?: string; ek?: string; genis?: boolean; tur?: "ana" | "cerceve" }) {
   const { ekle } = useContext(YuklemeBaglami);
   const [uzerinde, setUzerinde] = useState(false);
   const id = useId();
@@ -179,7 +263,7 @@ export function VideoYukle({ markaId, genis = false, tur = "ana" }: { markaId?: 
       multiple
       className="peer sr-only"
       onChange={(e) => {
-        ekle(e.target.files ?? [], markaId);
+        ekle(e.target.files ?? [], markaId, ek);
         e.target.value = "";
       }}
     />
@@ -205,12 +289,15 @@ export function VideoYukle({ markaId, genis = false, tur = "ana" }: { markaId?: 
       onDrop={(e) => {
         e.preventDefault();
         setUzerinde(false);
-        ekle(e.dataTransfer.files, markaId);
+        ekle(e.dataTransfer.files, markaId, ek);
       }}
       className={`rounded-kart border-2 border-dashed px-6 py-12 text-center transition-colors ${uzerinde ? "border-metin bg-yuzey" : "border-cizgi-koyu"}`}
     >
       {girdi}
-      <h2 className="text-bolum">Videonu buraya bırak</h2>
+      <h2 className="text-bolum">
+        <span className="pointer-coarse:hidden">Videonu buraya bırak</span>
+        <span className="hidden pointer-coarse:inline">Videonu yükle</span>
+      </h2>
       <p className="mx-auto mt-2 mb-6 max-w-[46ch] text-ikincil">MP4 ya da MOV, en fazla 1 GB. Claude&apos;dan da ekleyebilirsin: &quot;bu videoyu panele yükle&quot; demen yeterli.</p>
       <label htmlFor={id} className={dugmeSinifi("ana", false, "peer-focus-visible:outline-3 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--odak)]")}>
         <Upload aria-hidden className="size-5" />

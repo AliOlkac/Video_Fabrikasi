@@ -39,6 +39,8 @@ export const paylasimFormu = z.object({
     )
     .max(60),
   tekrarIzni: z.boolean(),
+  /** Bu paylaşım, dosyası yüzünden yayınlanamayan şu hedefin yerine hazırlanıyor; kaydedilince o kapanır. */
+  yerine: z.string().max(40).optional(),
 });
 
 export type PaylasimFormuVerisi = z.infer<typeof paylasimFormu>;

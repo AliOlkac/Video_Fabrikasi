@@ -20,7 +20,7 @@ export function FormDuzeni({ bilgi, degistir }: { bilgi: FormBilgisi; degistir?:
           </Link>
         )}
       </VideoYani>
-      <PaylasimFormu bilgi={bilgi} />
+      <PaylasimFormu key={bilgi.id ?? bilgi.video.id} bilgi={bilgi} />
     </div>
   );
 }

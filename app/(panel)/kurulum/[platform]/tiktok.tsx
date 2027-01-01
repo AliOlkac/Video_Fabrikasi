@@ -2,6 +2,7 @@ import { Download } from "lucide-react";
 import { Acilir, Adim, AdimListesi, DisBag, KopyaListesi, KopyaSatiri, Yazi } from "@/bilesenler/adimlar";
 import { EkleBagi } from "@/bilesenler/ekle-bagi";
 import { dugmeSinifi, DugmeBag } from "@/bilesenler/dugme";
+import { IletisimUyarisi } from "@/bilesenler/iletisim-uyarisi";
 import { SecimKutusu } from "@/bilesenler/secim";
 import { tiktokKapsamlari } from "@/lib/platformlar/tiktok";
 import type { UygulamaDurumu } from "@/lib/uygulamalar";
@@ -44,6 +45,7 @@ export function TiktokKurulumu({ adres, durum }: { adres: string; durum: Uygulam
           <p>
             Simgeyi yükle, platform olarak <Yazi>Web</Yazi> seç (<b>Desktop değil</b>) ve şunları yapıştır:
           </p>
+          <IletisimUyarisi />
           <KopyaListesi>
             <KopyaSatiri ad="Terms of Service URL" deger={`${adres}/kosullar`} />
             <KopyaSatiri ad="Privacy Policy URL" deger={`${adres}/gizlilik`} />

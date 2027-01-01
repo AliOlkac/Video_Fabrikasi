@@ -9,6 +9,11 @@ export const EN_COK_GECIKME_MS = 6 * 60 * 60_000;
 /** `hataKodu`: platform videoyu aldı ama yayına koymadı; aynı dosyayı yeniden göndermek işe yaramaz. */
 export const REDDEDILDI = "reddedildi";
 
+/** Sorun dosyanın kendisinde mi? Öyleyse yeniden denemek yerine düzeltilmiş dosya gerekir. */
+export function dosyaSorunu(hataKodu: string | null): boolean {
+  return hataKodu !== null && (/^(2207026|1363040|1363127|1363128|1363129|isleme|sure)$/.test(hataKodu) || hataKodu === REDDEDILDI || hataKodu.endsWith("_check_failed"));
+}
+
 export const GENEL_DURUM_ADI: Record<GenelDurum, string> = {
   taslak: "Taslak",
   onay_bekliyor: "Onayını bekliyor",

@@ -1,6 +1,6 @@
 "use client";
 
-import { Download, ExternalLink, LoaderCircle, Share2, Sparkles } from "lucide-react";
+import { Check, Download, ExternalLink, LoaderCircle, Share2, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
 import { paylastim } from "@/app/(panel)/paylasimlar/eylemler";
 import { PLATFORM_ADI, PLATFORMDA, type Platform } from "@/lib/platformlar/tipler";
@@ -11,7 +11,6 @@ import { Kopyala } from "./kopyala";
 type Ozellik = {
   hedefId: string;
   platform: Platform;
-  hesapAdi: string;
   /** TikTok taslağı telefona düştü: video zaten orada, yalnızca metin yapıştırılacak. */
   gelenKutusu: boolean;
   videoUrl: string | null;
@@ -28,28 +27,27 @@ const ACILIS: Record<Platform, string> = {
   facebook: "https://www.facebook.com/reels/create",
 };
 
-/** Panelin kendisinin yayınlayamadığı hesaplarda işi üç dokunuşa indirir. */
+/** Panelin kendisinin yayınlayamadığı hesaplarda işi üç dokunuşa indirir. Metin önce kopyalanır: uygulama açıldıktan sonra panele geri dönmek gerekmesin. */
 export function EllePaylas(p: Ozellik) {
   const yer = PLATFORM_ADI[p.platform];
-  let no = 1;
   return (
     <ol className="mt-4 space-y-5">
-      {p.gelenKutusu ? (
-        <Adim no={no++} baslik="TikTok'ta gelen kutunu aç">
-          <p className="text-ikincil">Video taslak olarak orada. Bildirime dokununca düzenleme ekranı açılır.</p>
-        </Adim>
-      ) : (
-        <Adim no={no++} baslik="Videoyu telefonuna al">
-          {p.videoUrl ? <VideoyuAl url={p.videoUrl} dosyaAdi={p.dosyaAdi} yer={yer} /> : <p className="text-ikincil">Video dosyası depodan silinmiş.</p>}
-        </Adim>
-      )}
-      <Adim no={no++} baslik="Metni kopyala">
+      <Adim no={1} baslik={p.baslik ? "Başlığı ve açıklamayı kopyala" : "Metni kopyala"}>
         <div className="flex flex-wrap gap-2.5">
           {p.baslik && <Kopyala metin={p.baslik} ad="Başlığı kopyala" />}
-          <Kopyala metin={p.metin} ad={p.baslik ? "Açıklamayı kopyala" : "Metni kopyala"} />
+          {p.metin ? <Kopyala metin={p.metin} ad={p.baslik ? "Açıklamayı kopyala" : "Metni kopyala"} /> : !p.baslik && <p className="text-ikincil">Bu paylaşımın metni yok.</p>}
         </div>
       </Adim>
-      <Adim no={no++} baslik={`${PLATFORMDA[p.platform]} paylaş`}>
+      {p.gelenKutusu ? (
+        <Adim no={2} baslik="TikTok'ta gelen kutunu aç">
+          <p className="text-ikincil">Video taslak olarak orada. Bildirime dokununca düzenleme ekranı açılır; kopyaladığın metni oraya yapıştır.</p>
+        </Adim>
+      ) : (
+        <Adim no={2} baslik="Videoyu telefonuna al">
+          {p.videoUrl ? <VideoyuAl url={p.videoUrl} dosyaAdi={p.dosyaAdi} yer={yer} metin={p.baslik || p.metin} /> : <p className="text-ikincil">Video dosyası depodan silinmiş.</p>}
+        </Adim>
+      )}
+      <Adim no={3} baslik={`${PLATFORMDA[p.platform]} paylaş`}>
         {p.yapayZeka && (
           <p className="mb-3 flex gap-2.5">
             <Sparkles aria-hidden className="mt-0.5 size-5 shrink-0 text-mavi" />
@@ -58,21 +56,21 @@ export function EllePaylas(p: Ozellik) {
             </span>
           </p>
         )}
-        {!p.gelenKutusu && (
-          <a href={ACILIS[p.platform]} target="_blank" rel="noreferrer" className={dugmeSinifi("cerceve", true)}>
-            <ExternalLink aria-hidden className="size-[18px]" />
-            {yer} uygulamasını aç
-          </a>
-        )}
-        <EylemFormu eylem={paylastim} gizli={{ hedef: p.hedefId }} className="mt-4">
-          <label htmlFor={`bag-${p.hedefId}`} className="mb-1.5 block text-kucuk font-semibold text-ikincil">
-            Gönderinin bağlantısı (istersen)
-          </label>
-          <div className="flex flex-wrap gap-2.5">
-            <input id={`bag-${p.hedefId}`} name="baglanti" type="url" inputMode="url" placeholder="https://" className="alan min-w-0 flex-1 basis-[220px]" />
-            <GonderDugmesi>Paylaştım</GonderDugmesi>
-          </div>
-        </EylemFormu>
+        <div className="flex flex-wrap items-start gap-2.5">
+          {!p.gelenKutusu && (
+            <a href={ACILIS[p.platform]} target="_blank" rel="noreferrer" className={dugmeSinifi("cerceve", true)}>
+              <ExternalLink aria-hidden className="size-[18px]" />
+              {yer} uygulamasını aç
+            </a>
+          )}
+          <EylemFormu eylem={paylastim} gizli={{ hedef: p.hedefId }}>
+            <GonderDugmesi kucuk>
+              <Check aria-hidden className="size-[18px]" strokeWidth={3} />
+              Paylaştım
+            </GonderDugmesi>
+          </EylemFormu>
+        </div>
+        <p className="mt-2.5 text-kucuk text-ikincil">Paylaşınca buraya dönüp &quot;Paylaştım&quot; de; iş listenden kalksın.</p>
       </Adim>
     </ol>
   );
@@ -96,7 +94,7 @@ function Adim({ no, baslik, children }: { no: number; baslik: string; children: 
  * Telefonlarda video doğrudan paylaş menüsüne verilir. Tarayıcı bunun için taze
  * bir dokunuş istediğinden önce dosya indirilir, sonra ikinci dokunuşta açılır.
  */
-function VideoyuAl({ url, dosyaAdi, yer }: { url: string; dosyaAdi: string; yer: string }) {
+function VideoyuAl({ url, dosyaAdi, yer, metin }: { url: string; dosyaAdi: string; yer: string; metin: string }) {
   const [destek, setDestek] = useState(false);
   const [dosya, setDosya] = useState<File | null>(null);
   const [yuzde, setYuzde] = useState<number | null>(null);
@@ -141,7 +139,14 @@ function VideoyuAl({ url, dosyaAdi, yer }: { url: string; dosyaAdi: string; yer:
         </Dugme>
       )}
       {dosya && (
-        <Dugme kucuk onClick={() => void navigator.share({ files: [dosya] }).catch(() => {})}>
+        <Dugme
+          kucuk
+          onClick={() => {
+            // Aynı dokunuşta metin de panoya gider; uygulama açılınca yapıştırmak kalır.
+            if (metin) void navigator.clipboard?.writeText(metin).catch(() => {});
+            void navigator.share({ files: [dosya] }).catch(() => {});
+          }}
+        >
           <Share2 aria-hidden className="size-[18px]" />
           Paylaş menüsünü aç
         </Dugme>

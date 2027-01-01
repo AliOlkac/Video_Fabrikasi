@@ -3,6 +3,7 @@ import { sema, veritabani } from "./db/baglanti";
 import type { Hesap } from "./db/sema";
 import { coz, ozet as ozetle, rastgele, SifreCozulemedi, sifrele } from "./guvenlik/sifreleme";
 import { IsKurali } from "./hata";
+import { hesapAdi } from "./hesap-adi";
 import { yeniKimlik } from "./kimlik";
 import { olayYaz } from "./olay";
 import { kuraliGozdenGecir } from "./onay-kurali";
@@ -109,33 +110,46 @@ async function elleyiOtomatigeCevir(aday: Aday): Promise<void> {
   if (ayni) await db.update(sema.hesaplar).set({ hariciKimlik: aday.hariciKimlik }).where(eq(sema.hesaplar.id, ayni.id));
 }
 
+/** Elle paylaşılan hesabın adından türeyen alanları */
+function elleAlanlari(platform: Platform, girilen: string) {
+  const ad = hesapAdi(platform, girilen);
+  return { ad, kullaniciAdi: /^[\w.\-]+$/.test(ad) ? `@${ad}` : null, hariciKimlik: `elle:${ad.toLocaleLowerCase("tr")}` };
+}
+
 /** API bağlantısı olmayan hesap: yalnızca adıyla eklenir, paylaşımı yönetici elle yapar. */
 export async function elleHesapEkle(y: { platform: Platform; ad: string; markaId?: string | null }): Promise<HesapGorunum> {
   const db = await veritabani();
-  const temiz = y.ad.trim().replace(/^@+/, "");
-  if (!temiz) throw new IsKurali("Hesabın kullanıcı adını yaz.");
-  if (temiz.length > 60) throw new IsKurali("Kullanıcı adı en fazla 60 karakter olabilir.");
-  const kullanici = /^[\w.\-]+$/.test(temiz) ? `@${temiz}` : null;
-  const hariciKimlik = `elle:${temiz.toLocaleLowerCase("tr")}`;
+  const { hariciKimlik, ...ad } = elleAlanlari(y.platform, y.ad);
+  const bagli = (await hesaplariGetir()).find((h) => h.platform === y.platform && h.baglantiTuru === "api" && h.kullaniciAdi?.toLowerCase() === ad.kullaniciAdi?.toLowerCase());
+  if (bagli && ad.kullaniciAdi) throw new IsKurali(`${ad.kullaniciAdi} zaten bağlı. Onayladığın paylaşımlar orada kendiliğinden yayınlanır, elle eklemen gerekmez.`);
   const [h] = await db
     .insert(sema.hesaplar)
-    .values({
-      id: yeniKimlik("hes"),
-      platform: y.platform,
-      hariciKimlik,
-      ad: temiz,
-      kullaniciAdi: kullanici,
-      markaId: y.markaId ?? null,
-      baglantiTuru: "elle",
-    })
+    .values({ id: yeniKimlik("hes"), platform: y.platform, hariciKimlik, ...ad, markaId: y.markaId ?? null, baglantiTuru: "elle" })
     .onConflictDoUpdate({
       target: [sema.hesaplar.platform, sema.hesaplar.hariciKimlik],
-      set: { ad: temiz, kullaniciAdi: kullanici, durum: "bagli", durumNotu: null, guncellendi: new Date(), ...(y.markaId ? { markaId: y.markaId } : {}) },
+      set: { ...ad, durum: "bagli", durumNotu: null, guncellendi: new Date(), ...(y.markaId ? { markaId: y.markaId } : {}) },
     })
     .returning(gorunen);
-  await olayYaz({ kim: "yonetici", tur: "hesap_eklendi", metin: `${PLATFORM_ADI[y.platform]} hesabı elle paylaşım için eklendi: ${temiz}`, hesapId: h!.id });
+  await olayYaz({ kim: "yonetici", tur: "hesap_eklendi", metin: `${PLATFORM_ADI[y.platform]} hesabı elle paylaşım için eklendi: ${ad.ad}`, hesapId: h!.id });
   if (y.markaId) await kuraliGozdenGecir();
   return h!;
+}
+
+/** Yanlış yazılmış adı düzeltir. Bağlı hesabın adı platformdan gelir, buradan değişmez. */
+export async function elleAdiniDegistir(h: HesapGorunum, girilen: string): Promise<void> {
+  const y = elleAlanlari(h.platform, girilen);
+  if (h.baglantiTuru !== "elle" || (y.ad === h.ad && y.hariciKimlik === h.hariciKimlik)) return;
+  const db = await veritabani();
+  const [ayni] = await db
+    .select({ id: sema.hesaplar.id })
+    .from(sema.hesaplar)
+    .where(and(eq(sema.hesaplar.platform, h.platform), eq(sema.hesaplar.hariciKimlik, y.hariciKimlik), ne(sema.hesaplar.id, h.id)))
+    .limit(1);
+  if (ayni) throw new IsKurali("Bu adla daha önce eklenmiş bir hesap var. Hesaplar sayfasından kullanıcı adıyla yeniden ekleyebilirsin.");
+  await db
+    .update(sema.hesaplar)
+    .set({ ...y, guncellendi: new Date() })
+    .where(and(eq(sema.hesaplar.id, h.id), eq(sema.hesaplar.baglantiTuru, "elle")));
 }
 
 /** Hesabı panelden çıkarır ve anahtarlarını siler. Geçmiş paylaşımların kaydı kalır. */

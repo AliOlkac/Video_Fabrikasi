@@ -2,7 +2,8 @@
 
 import { alan, eylem, type EylemSonucu } from "@/lib/eylem";
 import { IsKurali } from "@/lib/hata";
-import { adaylariKaydet, baglamayiTamamla, eklileriYenile, elleHesapEkle, hesabiKapat, hesapGetir, hesapGetirTam, metaHesaplariniBul, secimiOku, secimiSil } from "@/lib/hesaplar";
+import { hesapAdi } from "@/lib/hesap-adi";
+import { adaylariKaydet, baglamayiTamamla, eklileriYenile, elleAdiniDegistir, elleHesapEkle, hesabiKapat, hesapGetir, hesapGetirTam, metaHesaplariniBul, secimiOku, secimiSil } from "@/lib/hesaplar";
 import { markaBulYaDaEkle, markaGetir } from "@/lib/markalar";
 import { hesabiMarkayaBagla, onayaDonen } from "@/lib/onay-kurali";
 import { adayAnahtari, platformMu } from "@/lib/platformlar/tipler";
@@ -42,20 +43,21 @@ export async function elleEkle(form: FormData): Promise<EylemSonucu> {
   return eylem(async () => {
     const platform = alan(form, "platform");
     if (!platformMu(platform)) throw new IsKurali("Hesabın nerede olduğunu seç.");
-    const ad = alan(form, "ad");
-    if (!ad.trim()) throw new IsKurali("Hesabın kullanıcı adını yaz.");
+    // Ad, markadan önce denetlenir: yanlış yazılan ad boş bir marka bırakmasın.
+    const ad = hesapAdi(platform, alan(form, "ad"));
     const markaId = await markayiCoz(alan(form, "marka"), alan(form, "markaAdi") || ad);
     const h = await elleHesapEkle({ platform, ad, markaId });
     return { mesaj: `${h.kullaniciAdi ?? h.ad} eklendi.`, git: "/hesaplar" };
   });
 }
 
-export async function markasiniKaydet(form: FormData): Promise<EylemSonucu> {
+export async function hesabiKaydet(form: FormData): Promise<EylemSonucu> {
   return eylem(async () => {
     const h = await hesapGetir(alan(form, "id"));
     if (!h) throw new IsKurali("Hesap bulunamadı.");
+    if (form.has("ad")) await elleAdiniDegistir(h, alan(form, "ad"));
     const donen = await hesabiMarkayaBagla(h.id, await markayiCoz(alan(form, "marka"), alan(form, "markaAdi")));
-    return `Marka kaydedildi.${onayaDonen(donen)}`;
+    return `Kaydedildi.${onayaDonen(donen)}`;
   });
 }
 

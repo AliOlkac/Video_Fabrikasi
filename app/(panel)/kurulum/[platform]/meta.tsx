@@ -1,6 +1,7 @@
 import { Download } from "lucide-react";
 import { Acilir, Adim, AdimListesi, DisBag, KopyaListesi, KopyaSatiri, Yazi } from "@/bilesenler/adimlar";
 import { dugmeSinifi, DugmeBag } from "@/bilesenler/dugme";
+import { IletisimUyarisi } from "@/bilesenler/iletisim-uyarisi";
 import { EylemFormu, GonderDugmesi } from "@/bilesenler/eylem-formu";
 import { Etiket, Uyari } from "@/bilesenler/parcalar";
 import { META_IZINLERI } from "@/lib/platformlar/meta";
@@ -69,6 +70,7 @@ export function MetaKurulumu({ adres, durum, bitis }: { adres: string; durum: Uy
           <p>
             Soldan <Yazi>App settings</Yazi> &gt; <Yazi>Basic</Yazi> sayfasını aç. Simgeyi yükle, bir kategori seç ve şu adresleri yapıştırıp kaydet:
           </p>
+          <IletisimUyarisi />
           <KopyaListesi>
             <KopyaSatiri ad="Privacy policy URL" deger={`${adres}/gizlilik`} />
             <KopyaSatiri ad="Terms of Service URL" deger={`${adres}/kosullar`} />

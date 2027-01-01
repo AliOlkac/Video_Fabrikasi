@@ -6,6 +6,7 @@ import { EylemFormu, GonderDugmesi } from "@/bilesenler/eylem-formu";
 import { Bolum, Etiket, HesapResmi, SayfaBasligi } from "@/bilesenler/parcalar";
 import { EylemPenceresi } from "@/bilesenler/pencere";
 import { SecimKutusu } from "@/bilesenler/secim";
+import { UzunForm } from "@/bilesenler/uzun-form";
 import type { Marka } from "@/lib/db/sema";
 import { hesaplariGetir } from "@/lib/hesaplar";
 import { MARKA_RENKLERI } from "@/lib/marka-tipleri";
@@ -13,7 +14,7 @@ import { markaGetir } from "@/lib/markalar";
 import { YOUTUBE_GIZLILIKLERI, YOUTUBE_KATEGORILERI } from "@/lib/platformlar/secenekler";
 import { PLATFORM_ADI } from "@/lib/platformlar/tipler";
 import { yoneticiGerekli } from "@/lib/yonetici";
-import { markayiSil, onayKuraliniKaydet, rehberiKaydet, varsayilanlariKaydet } from "../../eylemler";
+import { markayiKaydet, markayiSil, onayKuraliniKaydet } from "../../eylemler";
 import { DILLER } from "../../secenekler";
 
 export const metadata: Metadata = { title: "Marka" };
@@ -34,9 +35,12 @@ export default async function MarkaSayfasi({ params }: { params: Promise<{ id: s
         alt="Claude bu markaya metin yazmadan önce bu sayfayı okur."
       />
 
-      <Rehber m={m} />
+      <UzunForm eylem={markayiKaydet} gizli={{ id: m.id }}>
+        <Rehber m={m} />
+        <Varsayilanlar m={m} />
+      </UzunForm>
+
       <Onay m={m} />
-      <Varsayilanlar m={m} />
 
       <Bolum
         baslik="Hesapları"
@@ -86,7 +90,7 @@ export default async function MarkaSayfasi({ params }: { params: Promise<{ id: s
 function Rehber({ m }: { m: Marka }) {
   const r = m.rehber;
   return (
-    <EylemFormu eylem={rehberiKaydet} gizli={{ id: m.id }} className="kart space-y-6 p-5 sm:p-7">
+    <section className="kart space-y-6 p-5 sm:p-7">
       <h2 className="text-bolum">Yazım rehberi</h2>
       <div className="grid gap-6 sm:grid-cols-2">
         <div>
@@ -95,7 +99,7 @@ function Rehber({ m }: { m: Marka }) {
         </div>
         <fieldset>
           <legend className="mb-2 font-bold">Rengi</legend>
-          <div className="grid grid-cols-[repeat(4,44px)] gap-x-1 gap-y-2 xl:grid-cols-[repeat(8,44px)]">
+          <div className="grid w-max grid-cols-4 gap-2 xl:grid-cols-8 xl:gap-x-1">
             {MARKA_RENKLERI.map((x) => (
               <label key={x.kod} className="relative grid size-11 cursor-pointer place-items-center">
                 <input type="radio" name="renk" value={x.kod} defaultChecked={m.renk === x.kod} className="peer sr-only" />
@@ -130,8 +134,7 @@ function Rehber({ m }: { m: Marka }) {
         </select>
       </div>
       <Metin id="kurallar" ad="Başka kuralların" deger={r.kurallar} ornek="Başlıklar soru ile bitsin. Açıklamanın sonunda takip çağrısı olsun. Emoji kullanma." />
-      <GonderDugmesi bekleyen="Kaydediliyor">Rehberi kaydet</GonderDugmesi>
-    </EylemFormu>
+    </section>
   );
 }
 
@@ -173,7 +176,7 @@ function Varsayilanlar({ m }: { m: Marka }) {
   const v = m.varsayilan;
   return (
     <Bolum baslik="Hazır seçimler" alt="Yeni paylaşım bu seçimlerle başlar. Sen ya da Claude her paylaşımda değiştirebilir.">
-      <EylemFormu eylem={varsayilanlariKaydet} gizli={{ id: m.id }} className="kart space-y-5 p-5 sm:p-7">
+      <div className="kart space-y-5 p-5 sm:p-7">
         <SecimKutusu
           name="yapayZeka"
           defaultChecked={v.youtube?.yapayZeka ?? false}
@@ -191,8 +194,7 @@ function Varsayilanlar({ m }: { m: Marka }) {
           <Secenek id="gizlilik" ad="YouTube'da kimler görsün?" deger={v.youtube?.gizlilik ?? "public"} secenekler={YOUTUBE_GIZLILIKLERI} />
           <Secenek id="kategori" ad="YouTube kategorisi" deger={v.youtube?.kategori ?? "22"} secenekler={YOUTUBE_KATEGORILERI} />
         </div>
-        <GonderDugmesi bekleyen="Kaydediliyor">Seçimleri kaydet</GonderDugmesi>
-      </EylemFormu>
+      </div>
     </Bolum>
   );
 }

@@ -44,12 +44,25 @@ export async function sahipBilgisi(): Promise<{ ad: string; eposta: string }> {
 }
 
 export function Eposta({ eposta }: { eposta: string }) {
-  return eposta ? (
+  return (
     <a href={`mailto:${eposta}`} className="bag">
       {eposta}
     </a>
-  ) : (
-    <>panelin sahibine</>
+  );
+}
+
+export function Iletisim({ ad, eposta }: { ad: string; eposta: string }) {
+  return (
+    <>
+      <h2>İletişim</h2>
+      {eposta ? (
+        <p>
+          Soruların için <Eposta eposta={eposta} /> adresine yazabilirsin.
+        </p>
+      ) : (
+        <p>Soruların için {ad ? `panelin sahibi ${ad} ile` : "panelin sahibiyle"} iletişime geçebilirsin.</p>
+      )}
+    </>
   );
 }
 

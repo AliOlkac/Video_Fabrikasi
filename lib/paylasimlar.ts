@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, gte, inArray, lte, ne, or, sql } from "drizzle-orm";
 import { ayarOku } from "./ayarlar";
 import { sema, veritabani, type Islem } from "./db/baglanti";
-import type { Hedef, HedefDurumu, Marka, Paylasim, Video } from "./db/sema";
+import type { Hedef, HedefDurumu, Marka, Paylasim, PaylasimDurumu, Video } from "./db/sema";
 import { hesaplariGetir, type HesapGorunum } from "./hesaplar";
 import { IsKurali, SurumDegisti } from "./hata";
 import { yeniKimlik } from "./kimlik";
@@ -96,25 +96,45 @@ const HEDEFI_VAR = (durumlar: HedefDurumu[]) =>
     sql`, `,
   )}))`;
 
+/** Yayınlandı ama platformun eklediği bir not var ("gizliye alındı" gibi) ve yönetici henüz görmedi. */
+const YENI_UYARI = sql`exists (select 1 from hedefler h where h.paylasim_id = ${sema.paylasimlar.id} and h.durum = 'yayinda' and h.uyari is not null and not h.uyari_goruldu)`;
+
 /** Takvimdeki yeri: planlanan saat, yoksa onaylandığı ya da oluşturulduğu an. */
 const YER = sql`coalesce(${sema.paylasimlar.zaman}, ${sema.paylasimlar.onaylandi}, ${sema.paylasimlar.olusturuldu})`;
 
-export async function paylasimlariGetir(s: { gorunum?: Gorunum; markaId?: string; hesapId?: string; videoId?: string; bas?: Date; son?: Date; sinir?: number; atla?: number }): Promise<PaylasimTam[]> {
+type Suzgec = {
+  gorunum?: Gorunum;
+  durumlar?: PaylasimDurumu[];
+  markaId?: string;
+  hesapId?: string;
+  videoId?: string;
+  bas?: Date;
+  son?: Date;
+  /** Verilmezse bekleyenler ve planlılar eskiden yeniye, diğerleri yeniden eskiye sıralanır. */
+  eskidenYeniye?: boolean;
+  sinir?: number;
+  atla?: number;
+};
+
+export async function paylasimlariGetir(s: Suzgec): Promise<PaylasimTam[]> {
   const db = await veritabani();
   const p = sema.paylasimlar;
   const gorunum = s.gorunum ?? "hepsi";
   const kosullar = [
     gorunum === "bekleyen" ? inArray(p.durum, ["onay_bekliyor", "duzeltme", "taslak"]) : undefined,
     gorunum === "planli" ? and(eq(p.durum, "onaylandi"), HEDEFI_VAR(["bekliyor", "yayinlaniyor"])) : undefined,
-    gorunum === "senden_beklenen" ? or(and(ne(p.durum, "iptal"), HEDEFI_VAR(["elle_bekliyor", "gelen_kutusunda", "belirsiz"])), and(eq(p.durum, "onaylandi"), HEDEFI_VAR(["hata"]))) : undefined,
+    gorunum === "senden_beklenen"
+      ? or(and(ne(p.durum, "iptal"), or(HEDEFI_VAR(["elle_bekliyor", "gelen_kutusunda", "belirsiz"]), YENI_UYARI)), and(eq(p.durum, "onaylandi"), HEDEFI_VAR(["hata"])))
+      : undefined,
     gorunum === "gecmis" ? and(eq(p.durum, "onaylandi"), sql`not ${HEDEFI_VAR(["bekliyor", "yayinlaniyor"])}`) : undefined,
+    s.durumlar ? inArray(p.durum, s.durumlar) : undefined,
     s.markaId ? eq(p.markaId, s.markaId) : undefined,
     s.videoId ? eq(p.videoId, s.videoId) : undefined,
     s.hesapId ? sql`exists (select 1 from hedefler h where h.paylasim_id = ${p.id} and h.hesap_id = ${s.hesapId})` : undefined,
     s.bas ? gte(YER, s.bas) : undefined,
     s.son ? lte(YER, s.son) : undefined,
   ];
-  const ileri = gorunum === "bekleyen" || gorunum === "planli";
+  const ileri = s.eskidenYeniye ?? (gorunum === "bekleyen" || gorunum === "planli");
   const satirlar = await db
     .select()
     .from(p)
@@ -430,7 +450,7 @@ export async function paylasimOlustur(y: YeniPaylasim, kim: Kim): Promise<Sonuc>
   await olayYaz({
     ...kim,
     tur: "paylasim_hazirlandi",
-    metin: `${y.taslak ? "Taslak hazırlandı" : kuralsiz ? "Marka kuralıyla onaylandı" : "Onayına sunuldu"}: ${paylasim.ad}`,
+    metin: `${y.taslak ? "Taslak hazırlandı" : kuralsiz ? "Marka kuralıyla onaylandı" : kim.kim === "claude" ? "Onayına sunuldu" : "Hazırladın"}: ${paylasim.ad}`,
     paylasimId: id,
   });
   if (kuralsiz) await yayiniBaslat(paylasim);
@@ -701,23 +721,23 @@ export async function paylasimOnayla(id: string, surum: number, s: { simdi?: boo
   return paylasim;
 }
 
-/** Yönetici düzeltme ister; not Claude'a iletilir. */
+/** Yönetici düzeltme ister; not Claude'a iletilir. Onaylanmış yayın not yazmadan da durdurulabilir. */
 export async function paylasimGeriGonder(id: string, surum: number, not: string): Promise<PaylasimTam> {
   const temiz = not.trim().slice(0, 1000);
-  if (!temiz) throw new IsKurali("Neyin değişmesini istediğini yaz.");
   const db = await veritabani();
   await db.transaction(async (tx) => {
     const { p, hedefler } = await kilitle(tx, id, surum);
     if (p.durum === "iptal") throw new IsKurali("Bu paylaşım iptal edilmiş.");
+    if (!temiz && p.durum !== "onaylandi") throw new IsKurali("Neyin değişmesini istediğini yaz.");
     if (hedefler.some((h) => h.durum === "yayinlaniyor")) throw new IsKurali("Bu paylaşım şu anda yayınlanıyor; geri gönderilemez.");
     if (!hedefler.some((h) => DEGISEBILIR.includes(h.durum))) throw new IsKurali("Bu paylaşım yayınlanmış; geri gönderilemez.");
     await tx
       .update(sema.paylasimlar)
-      .set({ durum: "duzeltme", yoneticiNotu: temiz, onaylandi: null, onaylayan: null, surum: p.surum + 1, guncellendi: new Date() })
+      .set({ durum: "duzeltme", yoneticiNotu: temiz || null, onaylandi: null, onaylayan: null, surum: p.surum + 1, guncellendi: new Date() })
       .where(eq(sema.paylasimlar.id, id));
   });
   const paylasim = (await paylasimGetir(id))!;
-  await olayYaz({ kim: "yonetici", tur: "paylasim_geri_gonderildi", metin: `Düzeltme istedin: ${paylasim.ad}. Notun: ${temiz}`, paylasimId: id });
+  await olayYaz({ kim: "yonetici", tur: "paylasim_geri_gonderildi", metin: temiz ? `Düzeltme istedin: ${paylasim.ad}. Notun: ${temiz}` : `Yayını durdurdun: ${paylasim.ad}`, paylasimId: id });
   return paylasim;
 }
 
@@ -755,6 +775,12 @@ export async function paylasimIptal(id: string, kim: Kim, surum?: number): Promi
 }
 
 /* ---- Tek hedefe ait işler ---- */
+
+/** Yayınlanmış videonun uyarısını yönetici gördü; Masa'dan kalkar. Platform yeni bir şey söylerse yeniden çıkar. */
+export async function uyariyiGordum(hedefId: string): Promise<void> {
+  const db = await veritabani();
+  await db.update(sema.hedefler).set({ uyariGoruldu: true }).where(eq(sema.hedefler.id, hedefId));
+}
 
 async function hedefiBul(hedefId: string): Promise<string> {
   const db = await veritabani();
@@ -814,29 +840,43 @@ export async function hedefiYenidenDene(hedefId: string, kim: Kim): Promise<Payl
   return paylasim;
 }
 
-/** Yönetici "paylaştım" der: elle paylaşılan, TikTok'ta tamamlanan ya da sonucu belirsiz kalan hedefler. */
+/** "Paylaştım" demeden önceki durum `adim` içinde durur; yanlışlıkla basılırsa oraya dönülür. */
+const ELLE_ISARETLENEN: HedefDurumu[] = ["elle_bekliyor", "gelen_kutusunda", "belirsiz"];
+
+export function elleIsaretlendi(h: Pick<Hedef, "durum" | "adim">): HedefDurumu | null {
+  const once = ELLE_ISARETLENEN.find((d) => d === h.adim.onceki);
+  return h.durum === "yayinda" && once ? once : null;
+}
+
+function gonderiAdresi(yazilan: string): string {
+  try {
+    const u = new URL(yazilan);
+    if (u.protocol !== "https:") throw new Error();
+    return u.toString().slice(0, 500);
+  } catch {
+    throw new IsKurali("Bağlantı https:// ile başlayan bir adres olmalı. Uygulamadaki paylaş düğmesinden kopyalayabilirsin.");
+  }
+}
+
+/** Yönetici "paylaştım" der: elle paylaşılan, TikTok'ta tamamlanan ya da sonucu belirsiz kalan hedefler. Gönderinin bağlantısı sonradan da eklenebilir. */
 export async function hedefiTamamla(hedefId: string, baglanti?: string): Promise<PaylasimTam> {
   const id = await hedefiBul(hedefId);
-  let adres: string | null = null;
-  if (baglanti?.trim()) {
-    try {
-      const u = new URL(baglanti.trim());
-      if (u.protocol !== "https:") throw new Error();
-      adres = u.toString().slice(0, 500);
-    } catch {
-      throw new IsKurali("Bağlantı https:// ile başlayan bir adres olmalı. Boş da bırakabilirsin.");
-    }
-  }
+  const adres = baglanti?.trim() ? gonderiAdresi(baglanti.trim()) : null;
   const db = await veritabani();
-  await db.transaction(async (tx) => {
+  const yeni = await db.transaction(async (tx) => {
     const { hedefler } = await kilitle(tx, id);
     const h = hedefler.find((x) => x.id === hedefId)!;
-    if (h.durum === "yayinda") return;
-    if (!["elle_bekliyor", "gelen_kutusunda", "belirsiz"].includes(h.durum)) throw new IsKurali("Bu hesap için işaretlenecek bir şey yok.");
+    if (h.durum === "yayinda") {
+      // Panelin kendi yayınladığı gönderinin bağlantısını platform verir; ona dokunulmaz.
+      if (adres && elleIsaretlendi(h)) await tx.update(sema.hedefler).set({ baglanti: adres, guncellendi: new Date() }).where(eq(sema.hedefler.id, hedefId));
+      return false;
+    }
+    if (!ELLE_ISARETLENEN.includes(h.durum)) throw new IsKurali("Bu hesap için işaretlenecek bir şey yok.");
     await tx
       .update(sema.hedefler)
       .set({
         durum: "yayinda",
+        adim: { ...h.adim, onceki: h.durum },
         bitti: new Date(),
         asama: null,
         sonraki: null,
@@ -847,11 +887,30 @@ export async function hedefiTamamla(hedefId: string, baglanti?: string): Promise
         guncellendi: new Date(),
       })
       .where(eq(sema.hedefler.id, hedefId));
+    return true;
   });
   const paylasim = (await paylasimGetir(id))!;
   const h = paylasim.hedefler.find((x) => x.id === hedefId)!;
-  await olayYaz({ kim: "yonetici", tur: "elle_paylasildi", metin: `Paylaştığını işaretledin: ${paylasim.ad}, ${PLATFORM_ADI[h.platform]}`, paylasimId: id, hesapId: h.hesapId });
+  if (yeni) await olayYaz({ kim: "yonetici", tur: "elle_paylasildi", metin: `Paylaştığını işaretledin: ${paylasim.ad}, ${PLATFORM_ADI[h.platform]}`, paylasimId: id, hesapId: h.hesapId });
   return paylasim;
+}
+
+/** "Paylaştım"a yanlışlıkla basıldıysa hedef eski durumuna döner. */
+export async function paylastimiGeriAl(hedefId: string): Promise<void> {
+  const id = await hedefiBul(hedefId);
+  const db = await veritabani();
+  const h = await db.transaction(async (tx) => {
+    const { hedefler } = await kilitle(tx, id);
+    const h = hedefler.find((x) => x.id === hedefId)!;
+    const once = elleIsaretlendi(h);
+    if (!once) throw new IsKurali("Bu hesapta geri alınacak bir işaret yok.");
+    await tx
+      .update(sema.hedefler)
+      .set({ durum: once, adim: { ...h.adim, onceki: undefined }, bitti: null, baglanti: null, guncellendi: new Date() })
+      .where(eq(sema.hedefler.id, hedefId));
+    return h;
+  });
+  await olayYaz({ kim: "yonetici", tur: "isaret_geri_alindi", metin: `"Paylaştım" işaretini geri aldın: ${PLATFORM_ADI[h.platform]}`, paylasimId: id, hesapId: h.hesapId });
 }
 
 /** Yönetici bu hesaptan vazgeçer; diğer hesaplar etkilenmez. */

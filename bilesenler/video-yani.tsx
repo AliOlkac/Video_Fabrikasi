@@ -8,7 +8,7 @@ export function VideoYani({ video: v, children }: { video: Pick<Video, "ad" | "d
       <div className="w-24 shrink-0 lg:w-full">
         <VideoOynatici key={v.kapakUrl} url={v.dosyaUrl} kapak={v.kapakUrl} ad={v.ad} genislik={v.genislik} yukseklik={v.yukseklik} />
       </div>
-      <div className="min-w-0 text-kucuk lg:mt-2.5 lg:text-center">{children}</div>
+      <div className="min-w-0 text-kucuk [overflow-wrap:anywhere] lg:mt-2.5 lg:text-center">{children}</div>
     </div>
   );
 }

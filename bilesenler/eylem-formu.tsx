@@ -45,7 +45,7 @@ export function EylemFormu({ eylem, gizli, bitince, children, ...p }: Ozellik) {
     const s = await cagir(eylem, form);
     sonHata.current = s.tamam ? null : { mesaj: s.mesaj, an: Date.now() };
     if (s.tamam) {
-      if (s.mesaj) bildir(s.mesaj);
+      if (s.mesaj) bildir(s.mesaj, s.uyari ? "hata" : "tamam");
       // Tazelenen ekranla birlikte görünsün; arada eski bilgi bir an geri gelmesin.
       startTransition(() => {
         bitince?.(s);
@@ -82,14 +82,21 @@ export function EylemFormu({ eylem, gizli, bitince, children, ...p }: Ozellik) {
         <input key={ad} type="hidden" name={ad} value={deger} />
       ))}
       <Baglam value={{ bekliyor, gonderen }}>{children}</Baglam>
-      {sonuc && !sonuc.tamam && !bekliyor && <HataKutusu key={sonuc.sira} mesaj={sonuc.mesaj} ayrintilar={sonuc.ayrintilar} />}
+      {sonuc && !sonuc.tamam && !bekliyor && <HataKutusu key={sonuc.sira} mesaj={sonuc.mesaj} ayrintilar={sonuc.ayrintilar} odakla />}
     </form>
   );
 }
 
-export function HataKutusu({ mesaj, ayrintilar = [] }: { mesaj: string; ayrintilar?: string[] }) {
+/** `odakla`: ekran dışında kalmasın; kutu görünür yere kaydırılır ve ekran okuyucu oradan sürer. */
+export function HataKutusu({ mesaj, ayrintilar = [], odakla }: { mesaj: string; ayrintilar?: string[]; odakla?: boolean }) {
+  const kutu = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!odakla) return;
+    kutu.current?.focus({ preventScroll: true });
+    kutu.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [odakla]);
   return (
-    <div role="alert" className="belir mt-4 flex gap-3 rounded-alan bg-kirmizi-zemin p-4 text-metin">
+    <div ref={kutu} role="alert" tabIndex={-1} className="belir mt-4 flex gap-3 rounded-alan bg-kirmizi-zemin p-4 text-metin outline-none">
       <TriangleAlert aria-hidden className="mt-0.5 size-5 shrink-0 text-kirmizi" />
       <div className="min-w-0">
         <p className="font-semibold">{mesaj}</p>

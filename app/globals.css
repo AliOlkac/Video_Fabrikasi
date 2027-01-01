@@ -117,7 +117,7 @@
   }
   html {
     -webkit-text-size-adjust: 100%;
-    scroll-padding: 88px 0 104px;
+    scroll-padding: 24px 0 120px;
   }
   body {
     background: var(--zemin);
@@ -163,9 +163,17 @@
     background: var(--sari);
     color: var(--murekkep);
   }
-  /* Sarı zeminde mavi odak çizgisi okunmaz. */
+  /* Sarı zeminde mavi odak çizgisi okunmaz; karttan açılan pencere ise beyazdır. */
   .sari-zemin :focus-visible {
     outline-color: var(--murekkep);
+  }
+  .sari-zemin dialog :focus-visible {
+    outline-color: var(--odak);
+  }
+  /* Uzun adlar sayfayı telefonda yana taşırmasın. */
+  .grid > *,
+  fieldset {
+    min-width: 0;
   }
 }
 

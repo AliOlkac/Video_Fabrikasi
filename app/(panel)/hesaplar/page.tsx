@@ -67,7 +67,7 @@ export default async function HesaplarSayfasi() {
                   <header className="flex min-h-[64px] items-center gap-3 border-b border-cizgi px-5 py-2.5">
                     <span aria-hidden className="size-4 shrink-0 rounded-full" style={{ background: m.renk }} />
                     <h3 className="min-w-0 flex-1 text-orta break-words">{m.ad}</h3>
-                    {!m.onayGerekli && <Hap ton="mavi">Onaysız yayınlar</Hap>}
+                    {!m.onayGerekli && <Hap ton="mavi">Onaysız yayın</Hap>}
                     <Link
                       href={`/ayarlar/markalar/${m.id}`}
                       aria-label={`${m.ad} markasını düzenle`}

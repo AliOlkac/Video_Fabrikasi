@@ -6,7 +6,8 @@ import type { Platform } from "./platformlar/tipler";
  */
 
 export type Metinler = { baslik: string; aciklama: string; etiketler: string[] };
-export type Sorun = { tur: "hata" | "uyari"; mesaj: string };
+/** `alan`: sorunun hangi yazı alanına ait olduğu; formda o alanın altında gösterilir. */
+export type Sorun = { tur: "hata" | "uyari"; mesaj: string; alan?: "baslik" | "aciklama" | "etiketler" };
 
 export const METIN_SINIRI = {
   youtube: { baslik: 100, aciklama: 5000, etiketToplam: 500, etiketAdedi: 60 },
@@ -20,20 +21,39 @@ const HASHTAG = /#[\p{L}\p{N}_]+/gu;
 const kucuk = (s: string) => s.toLocaleLowerCase("tr");
 const bayt = (s: string) => new TextEncoder().encode(s).byteLength;
 
+/** Ekranda görünmeyen ya da yazının yönünü değiştiren karakterler: onaylanan metinle yayınlanan metin farklı görünmesin. */
+const GORUNMEZ = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00AD\u180E\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\uFEFF\uFFF9-\uFFFB]/g;
+
+/** Metni harfin ya da emojinin ortasından bölmeden kısaltır. */
+export function kisalt(metin: string, enCok: number): string {
+  if (metin.length <= enCok) return metin;
+  let son = 0;
+  for (const { index, segment } of new Intl.Segmenter("tr").segment(metin)) {
+    if (index + segment.length >= enCok) break;
+    son = index + segment.length;
+  }
+  return `${metin.slice(0, son).trimEnd()}…`;
+}
+
 export function hashtagler(metin: string): string[] {
   return metin.match(HASHTAG) ?? [];
 }
 
+/** Tek kutuya yazılan etiketleri ayırır: YouTube'da virgülle, diğerlerinde boşlukla ya da virgülle. */
+export function etiketleriAyir(platform: Platform, yazi: string): string[] {
+  return etiketleriDuzenle(platform, yazi.split(platform === "youtube" ? "," : /[,\s]+/));
+}
+
 /**
- * Etiketleri temizler. YouTube etiketleri aramada kullanılan sözcük gruplarıdır,
- * boşluk içerebilir; diğer platformlarda metnin sonuna #etiket olarak eklenir.
+ * Listedeki her öğe bir etikettir. YouTube etiketleri aramada kullanılan sözcük
+ * gruplarıdır, boşluk içerebilir; diğer platformlarda metnin sonuna #etiket olarak
+ * eklenir, bu yüzden sözcükler birleşir: "çizgi film" → #çizgifilm.
  */
 export function etiketleriDuzenle(platform: Platform, etiketler: readonly string[]): string[] {
   const gorulen = new Set<string>();
   const sonuc: string[] = [];
   for (const ham of etiketler) {
-    const parcalar = platform === "youtube" ? ham.split(",") : ham.split(/[,\s]+/);
-    for (const parca of parcalar) {
+    for (const parca of ham.split(/,|\s(?=#)/)) {
       const temiz =
         platform === "youtube"
           ? parca
@@ -58,7 +78,10 @@ export function metniDuzenle(platform: Platform, m: Metinler): Metinler {
   const temiz = (s: string) => {
     const duz = s
       .replace(/\r\n?/g, "\n")
-      .replace(/[ \t]+\n/g, "\n")
+      .replace(GORUNMEZ, "")
+      .replace(/[^\S\n]+\n/g, "\n")
+      // Boş satırlarla aşağı itilen yazı gözden kaçar; üç satır aralık yeter.
+      .replace(/\n{4,}/g, "\n\n\n")
       .trim();
     // YouTube başlık ve açıklamada < > işaretlerini kabul etmez.
     return platform === "youtube" ? duz.replace(/[<>]/g, "") : duz;
@@ -81,32 +104,32 @@ export function tamMetin(platform: Platform, m: Metinler): string {
 export function metinSorunlari(platform: Platform, m: Metinler): Sorun[] {
   const s = METIN_SINIRI[platform];
   const sorunlar: Sorun[] = [];
-  const hata = (mesaj: string) => sorunlar.push({ tur: "hata", mesaj });
-  const uyari = (mesaj: string) => sorunlar.push({ tur: "uyari", mesaj });
+  const hata = (alan: Sorun["alan"], mesaj: string) => sorunlar.push({ tur: "hata", mesaj, alan });
+  const uyari = (alan: Sorun["alan"], mesaj: string) => sorunlar.push({ tur: "uyari", mesaj, alan });
   const metin = tamMetin(platform, m);
 
   if (platform === "youtube") {
-    if (!m.baslik) hata("YouTube için başlık gerekli.");
-    if (m.baslik.length > s.baslik) hata(`Başlık en fazla ${s.baslik} karakter olabilir, şu an ${m.baslik.length}.`);
-    else if (m.baslik.length > 70) uyari("Başlık uzun; telefonlarda sonu kesilir. İlk 40 karakterde asıl konuyu söyle.");
+    if (!m.baslik) hata("baslik", "YouTube için başlık gerekli.");
+    if (m.baslik.length > s.baslik) hata("baslik", `Başlık en fazla ${s.baslik} karakter olabilir, şu an ${m.baslik.length}.`);
+    else if (m.baslik.length > 70) uyari("baslik", "Başlık uzun; telefonlarda sonu kesilir. İlk 40 karakterde asıl konuyu söyle.");
     const b = bayt(metin);
-    if (b > s.aciklama) hata(`Açıklama çok uzun: ${b} bayt. YouTube en fazla ${s.aciklama} kabul ediyor (Türkçe harfler 2 sayılır).`);
+    if (b > s.aciklama) hata("aciklama", `Açıklama çok uzun: ${b} bayt. YouTube en fazla ${s.aciklama} kabul ediyor (Türkçe harfler 2 sayılır).`);
     const e = youtubeEtiketUzunlugu(m.etiketler);
-    if (e > s.etiketToplam) hata(`YouTube etiketleri toplam ${s.etiketToplam} karakteri aşıyor, şu an ${e}.`);
-    if (hashtagler(metin).length > s.etiketAdedi) hata(`Açıklamada ${s.etiketAdedi} taneden fazla # etiketi var; YouTube hepsini yok sayar.`);
+    if (e > s.etiketToplam) hata("etiketler", `YouTube etiketleri toplam ${s.etiketToplam} karakteri aşıyor, şu an ${e}.`);
+    if (hashtagler(metin).length > s.etiketAdedi) hata("aciklama", `Açıklamada ${s.etiketAdedi} taneden fazla # etiketi var; YouTube hepsini yok sayar.`);
     return sorunlar;
   }
 
   if (metin.length > s.aciklama) {
-    hata(`Metin etiketlerle birlikte en fazla ${s.aciklama} karakter olabilir, şu an ${metin.length}.`);
+    hata("aciklama", `Metin etiketlerle birlikte en fazla ${s.aciklama} karakter olabilir, şu an ${metin.length}.`);
   }
   const adet = new Set(hashtagler(metin).map(kucuk)).size;
-  if (adet > s.etiketAdedi) hata(`En fazla ${s.etiketAdedi} # etiketi kullanılabilir, şu an ${adet} tane var.`);
+  if (adet > s.etiketAdedi) hata("etiketler", `En fazla ${s.etiketAdedi} # etiketi kullanılabilir, şu an ${adet} tane var.`);
   if (platform === "instagram") {
     const bahsetme = metin.match(/(^|[^\p{L}\p{N}_.])@[\p{L}\p{N}_.]+/gu)?.length ?? 0;
-    if (bahsetme > BAHSETME_SINIRI) hata(`En fazla ${BAHSETME_SINIRI} kişiden bahsedilebilir, şu an ${bahsetme}.`);
+    if (bahsetme > BAHSETME_SINIRI) hata("aciklama", `En fazla ${BAHSETME_SINIRI} kişiden bahsedilebilir, şu an ${bahsetme}.`);
   }
-  if (platform === "facebook" && adet > 5) uyari("Facebook'ta 5'ten fazla etiket erişimi düşürebilir.");
-  if (!metin) uyari("Metin boş; video açıklamasız paylaşılacak.");
+  if (platform === "facebook" && adet > 5) uyari("etiketler", "Facebook'ta 5'ten fazla etiket erişimi düşürebilir.");
+  if (!metin) uyari("aciklama", "Metin boş; video açıklamasız paylaşılacak.");
   return sorunlar;
 }

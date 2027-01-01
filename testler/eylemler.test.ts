@@ -181,7 +181,7 @@ describe("paylaşım formu", () => {
   it("onayla: kaydeder, onaylar, yayını başlatır", async () => {
     const v = await videoKoy(dunya);
     const y = await oldu(paylasim.paylasimKaydet(form({ is: "onayla", veri: veri({ videoId: v.id, hedefler: [hedef("youtube"), hedef("facebook")] }) })));
-    expect(y.mesaj).toBe("Onaylandı, yayın başlıyor.");
+    expect(y.mesaj).toBe('"Başlık" onaylandı, yayın başlıyor.');
     const p = (await P.paylasimGetir(y.git!.split("/").at(-1)!))!;
     expect(p).toMatchObject({ durum: "onaylandi", olusturan: "panel", ad: "Başlık", onaylayan: "yonetici" });
     expect(baslat).toHaveBeenCalledTimes(1);
@@ -190,7 +190,7 @@ describe("paylaşım formu", () => {
   it("ileri saat İstanbul saatiyle okunur ve cümlede geçer", async () => {
     const v = await videoKoy(dunya);
     const y = await oldu(paylasim.paylasimKaydet(form({ is: "onayla", veri: veri({ videoId: v.id, zaman: yarin(), hedefler: [hedef("facebook")] }) })));
-    expect(y.mesaj).toMatch(/^Onaylandı\. (Yarın|\d+ ).*'\w+ yayınlanacak\.$/);
+    expect(y.mesaj).toMatch(/^"Deneme videosu" onaylandı, (yarın|\d+ ).*'\w+ yayınlanacak\.$/);
     const p = (await P.paylasimGetir(y.git!.split("/").at(-1)!))!;
     expect(p.zaman!.toISOString().slice(0, 16)).toBe(new Date(Date.parse(`${yarin()}Z`) - 3 * 3_600_000).toISOString().slice(0, 16));
   });
@@ -240,6 +240,58 @@ describe("paylaşım formu", () => {
     const son = (await P.paylasimGetir(p.id))!;
     expect(son).toMatchObject({ durum: "duzeltme", yoneticiNotu: "Kısalt" });
     expect((await oldu(paylasim.iptalEt(form({ id: p.id, surum: String(son.surum) })))).mesaj).toMatch(/iptal/);
+  });
+
+  it("planlı yayın not yazmadan da durdurulur, onay bekleyen ise notsuz geri gönderilmez", async () => {
+    const v = await videoKoy(dunya);
+    const y = await oldu(paylasim.paylasimKaydet(form({ is: "onayla", veri: veri({ videoId: v.id, zaman: yarin(), hedefler: [hedef("facebook")] }) })));
+    const p = (await P.paylasimGetir(y.git!.split("/").at(-1)!))!;
+    await oldu(paylasim.geriGonder(form({ id: p.id, surum: String(p.surum), not: " " })));
+    expect((await P.paylasimGetir(p.id))!).toMatchObject({ durum: "duzeltme", yoneticiNotu: null });
+  });
+
+  it('"Paylaştım" geri alınabilir, bağlantı sonradan eklenir', async () => {
+    const v = await videoKoy(dunya);
+    const y = await oldu(paylasim.paylasimKaydet(form({ is: "onayla", veri: veri({ videoId: v.id, hedefler: [hedef("facebook")] }) })));
+    const id = y.git!.split("/").at(-1)!;
+    const oku = async () => (await P.paylasimGetir(id))!.hedefler[0]!;
+    const db = await veritabani();
+    const h = (await oku()).id;
+    expect(await olmadi(paylasim.geriAl(form({ hedef: h })))).toMatch(/geri alınacak/);
+    await db.update(sema.hedefler).set({ durum: "elle_bekliyor" });
+    await oldu(paylasim.paylastim(form({ hedef: h })));
+    expect(await oku()).toMatchObject({ durum: "yayinda", baglanti: null });
+    expect(await olmadi(paylasim.paylastim(form({ hedef: h, baglanti: "javascript:alert(1)" })))).toMatch(/https/);
+    await oldu(paylasim.paylastim(form({ hedef: h, baglanti: "https://www.facebook.com/reel/1" })));
+    expect((await oku()).baglanti).toBe("https://www.facebook.com/reel/1");
+    await oldu(paylasim.geriAl(form({ hedef: h })));
+    expect(await oku()).toMatchObject({ durum: "elle_bekliyor", baglanti: null, bitti: null });
+    // Panelin kendi yayınladığı gönderi elle geri alınamaz, bağlantısı değiştirilemez.
+    await db.update(sema.hedefler).set({ durum: "yayinda", adim: {}, baglanti: "https://fb.com/asil" });
+    await olmadi(paylasim.geriAl(form({ hedef: h })));
+    await oldu(paylasim.paylastim(form({ hedef: h, baglanti: "https://fb.com/baska" })));
+    expect((await oku()).baglanti).toBe("https://fb.com/asil");
+  });
+
+  it("görülen uyarı Masa'dan kalkar", async () => {
+    const { masayiGetir } = await import("@/lib/masa");
+    const v = await videoKoy(dunya);
+    const y = await oldu(paylasim.paylasimKaydet(form({ is: "onayla", veri: veri({ videoId: v.id, hedefler: [hedef("facebook")] }) })));
+    const h = (await P.paylasimGetir(y.git!.split("/").at(-1)!))!.hedefler[0]!;
+    await (await veritabani()).update(sema.hedefler).set({ durum: "yayinda", uyari: "Yalnızca sana görünüyor.", uyariGoruldu: false, bitti: new Date() });
+    const sayi = async () => (await masayiGetir()).beklenenler.filter((b) => "hedef" in b).length;
+    expect(await sayi()).toBe(1);
+    await oldu(paylasim.gordum(form({ hedef: h.id })));
+    expect(await sayi()).toBe(0);
+  });
+
+  it("düzeltilmiş videoyla hazırlanan paylaşım, takılan hesabı kapatır", async () => {
+    const [eski, yeni] = [await videoKoy(dunya), await videoKoy(dunya)];
+    const ilk = await oldu(paylasim.paylasimKaydet(form({ is: "onayla", veri: veri({ videoId: eski.id, hedefler: [hedef("facebook")] }) })));
+    const h = (await P.paylasimGetir(ilk.git!.split("/").at(-1)!))!.hedefler[0]!;
+    await (await veritabani()).update(sema.hedefler).set({ durum: "hata", hata: "Dosya kabul edilmedi" });
+    await oldu(paylasim.paylasimKaydet(form({ is: "onayla", veri: veri({ videoId: yeni.id, yerine: h.id, hedefler: [hedef("facebook")] }) })));
+    expect((await P.paylasimGetir(h.paylasimId))!.hedefler[0]!.durum).toBe("iptal");
   });
 
   it("bozuk form anlaşılır biçimde geri çevrilir", async () => {
@@ -308,6 +360,37 @@ describe("hesaplar", () => {
     expect(await olmadi(hesaplar.elleEkle(form({ platform: "tiktok", ad: "a", marka: "mrk_silinmis" })))).toMatch(/silinmiş/);
   });
 
+  it("profil bağlantısı yapıştırılınca yalnızca kullanıcı adını alır", async () => {
+    const ekle = (platform: string, ad: string) => hesaplar.elleEkle(form({ platform, ad, marka: "" }));
+    const dene = async (platform: string, ad: string) => (await oldu(ekle(platform, ad))).mesaj;
+    expect(await dene("tiktok", "https://www.tiktok.com/@kivilcim_yedek?lang=tr")).toBe("@kivilcim_yedek eklendi.");
+    expect(await dene("instagram", "instagram.com/kutup.tv/")).toBe("@kutup.tv eklendi.");
+    expect(await dene("youtube", "https://youtube.com/@AtlasTV/videos")).toBe("@AtlasTV eklendi.");
+    expect(await dene("youtube", "Kıvılcım Çizgi Film")).toBe("Kıvılcım Çizgi Film eklendi.");
+    expect(await dene("facebook", "https://www.facebook.com/people/Mercan-Sayfa/100012345678/")).toBe("Mercan Sayfa eklendi.");
+    expect(await olmadi(ekle("tiktok", "https://www.instagram.com/kutup.tv"))).toMatch(/Instagram hesabına ait/);
+    expect(await olmadi(ekle("youtube", "https://youtube.com/channel/UCabc"))).toMatch(/kullanıcı adı yok/);
+    expect(await olmadi(ekle("facebook", "https://www.facebook.com/profile.php?id=1"))).toMatch(/Sayfanın adını yaz/);
+    expect(await olmadi(ekle("tiktok", "Kıvılcım TV"))).toMatch(/boşluk olmaz/);
+    expect(await olmadi(ekle("instagram", "https://ornek.com/x"))).toMatch(/Instagram bağlantısı değil/);
+    // Yanlış ad, arkasında boş marka bırakmaz.
+    await olmadi(hesaplar.elleEkle(form({ platform: "tiktok", ad: "iki kelime", marka: "yeni", markaAdi: "Boş" })));
+    expect((await (await veritabani()).select().from(sema.markalar)).map((m) => m.ad)).not.toContain("Boş");
+  });
+
+  it("elle eklenen hesabın adı düzeltilir; bağlı hesabınki değişmez, dolu ad alınamaz", async () => {
+    await oldu(hesaplar.elleEkle(form({ platform: "tiktok", ad: "yanlis", marka: "" })));
+    await oldu(hesaplar.elleEkle(form({ platform: "tiktok", ad: "dolu", marka: "" })));
+    const db = await veritabani();
+    const bul = async (ad: string) => (await db.select().from(sema.hesaplar)).find((h) => h.ad === ad);
+    const h = (await bul("yanlis"))!;
+    expect(await olmadi(hesaplar.hesabiKaydet(form({ id: h.id, ad: "@Dolu", marka: "" })))).toMatch(/daha önce eklenmiş/);
+    await oldu(hesaplar.hesabiKaydet(form({ id: h.id, ad: "@dogru", marka: "" })));
+    expect(await bul("dogru")).toMatchObject({ id: h.id, kullaniciAdi: "@dogru", hariciKimlik: "elle:dogru" });
+    await oldu(hesaplar.hesabiKaydet(form({ id: hesap.youtube.id, ad: "baska", marka: marka.id })));
+    expect(await bul("baska")).toBeUndefined();
+  });
+
   it("Meta listesinden yalnızca işaretlenen hesabı ekler, anahtarı ekrana göndermez", async () => {
     await (await veritabani()).delete(sema.hesaplar);
     await uygulamalariKur();
@@ -347,7 +430,7 @@ describe("hesaplar", () => {
   });
 
   it("markayı değiştirir, hesabı kaldırır", async () => {
-    await oldu(hesaplar.markasiniKaydet(form({ id: hesap.tiktok.id, marka: "" })));
+    await oldu(hesaplar.hesabiKaydet(form({ id: hesap.tiktok.id, marka: "" })));
     await oldu(hesaplar.hesabiKaldir(form({ id: hesap.facebook.id })));
     const h = await (await veritabani()).select().from(sema.hesaplar);
     expect(h.find((x) => x.id === hesap.tiktok.id)!.markaId).toBeNull();
@@ -384,6 +467,9 @@ describe("kurulum", () => {
 });
 
 describe("ayarlar", () => {
+  /** Marka formunda her zaman dolu gelen seçimler */
+  const SECIMLER = { gizlilik: "public", kategori: "22" };
+
   it("panelin adresi yalnızca geçerli bir https kökü olabilir", async () => {
     const kaydet = (adres: string, dilim = "Europe/Istanbul") => ayarlar.paneliKaydet(form({ adres, dilim }));
     await oldu(kaydet("panel.ornek.com/masa?x=1"));
@@ -402,8 +488,9 @@ describe("ayarlar", () => {
 
   it("rehberi ayıklar ve saklar", async () => {
     await oldu(
-      ayarlar.rehberiKaydet(
+      ayarlar.markayiKaydet(
         form({
+          ...SECIMLER,
           id: marka.id,
           ad: "Kıvılcım TV",
           renk: marka.renk,
@@ -422,11 +509,12 @@ describe("ayarlar", () => {
   });
 
   it("varsayılanlar yeni paylaşıma uygulanır", async () => {
-    await oldu(ayarlar.varsayilanlariKaydet(form({ id: marka.id, gizlilik: "unlisted", kategori: "27", cocukIcin: "on", yapayZeka: "on", akistaGoster: "on" })));
+    await oldu(ayarlar.markayiKaydet(form({ ...SECIMLER, id: marka.id, ad: marka.ad, renk: marka.renk, gizlilik: "unlisted", kategori: "27", cocukIcin: "on", yapayZeka: "on", akistaGoster: "on" })));
     const v = await videoKoy(dunya);
     const { paylasim: p } = await P.paylasimOlustur({ videoId: v.id, hedefler: [{ hesapId: hesap.youtube.id, baslik: "a", aciklama: "" }] }, { kim: "claude" });
     expect(p.hedefler[0]!.ayarlar).toMatchObject({ gizlilik: "unlisted", kategori: "27", cocukIcin: true, yapayZeka: true });
-    await olmadi(ayarlar.varsayilanlariKaydet(form({ id: marka.id, gizlilik: "herkes", kategori: "27" })));
+    await olmadi(ayarlar.markayiKaydet(form({ id: marka.id, ad: marka.ad, renk: marka.renk, gizlilik: "herkes", kategori: "27" })));
+    await olmadi(ayarlar.markayiKaydet(form({ id: marka.id, ad: marka.ad, renk: marka.renk, gizlilik: "public", kategori: "toString" })));
   });
 
   it("temizlik süresi ve şimdi temizle", async () => {
@@ -458,7 +546,7 @@ describe("ayarlar", () => {
   it("marka ekler, hesabı olan markayı da silebilir; hesap markasız kalır ve onay ister", async () => {
     const y = await oldu(ayarlar.markayiEkle(form({ ad: "Yeni" })));
     expect(y.git).toMatch(/^\/ayarlar\/markalar\/mrk_/);
-    expect(await olmadi(ayarlar.rehberiKaydet(form({ id: marka.id, ad: "yeni", renk: marka.renk })))).toMatch(/başka bir marka/);
+    expect(await olmadi(ayarlar.markayiKaydet(form({ ...SECIMLER, id: marka.id, ad: "yeni", renk: marka.renk })))).toMatch(/başka bir marka/);
     await oldu(ayarlar.markayiSil(form({ id: marka.id })));
     const h = await (await veritabani()).select().from(sema.hesaplar);
     expect(h).toHaveLength(4);

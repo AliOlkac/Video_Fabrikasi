@@ -20,13 +20,29 @@ export default async function VeriSilme() {
       <p>Panelde videonun sayfasını aç, &quot;Videoyu sil&quot; de. Dosya ve kapağı depodan kalıcı olarak silinir.</p>
       <h2>Her şeyin silinmesini istemek</h2>
       <p>
-        Bağlı bir hesapla ilgili bütün kayıtların silinmesi için <Eposta eposta={eposta} /> yaz. İstek en geç 30 gün içinde yerine getirilir.
+        Bağlı bir hesapla ilgili bütün kayıtların silinmesini{" "}
+        {eposta ? (
+          <>
+            <Eposta eposta={eposta} /> adresine yazarak
+          </>
+        ) : (
+          "panelin sahibinden"
+        )}{" "}
+        isteyebilirsin. İstek en geç 30 gün içinde yerine getirilir.
       </p>
       <section lang="en">
         <h2>In English</h2>
         <p className="mt-4">
           To delete data, remove the account from the panel&apos;s accounts page; its access token is deleted immediately. You can also revoke access from your Google, Facebook or TikTok settings. To
-          have every record about a connected account deleted, write to <Eposta eposta={eposta} />. Requests are completed within 30 days.
+          have every record about a connected account deleted,{" "}
+          {eposta ? (
+            <>
+              write to <Eposta eposta={eposta} />
+            </>
+          ) : (
+            "contact the owner of this panel"
+          )}
+          . Requests are completed within 30 days.
         </p>
       </section>
     </YasalSayfa>

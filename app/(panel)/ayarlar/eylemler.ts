@@ -22,9 +22,16 @@ const parcala = (metin: string): string[] =>
     .map((x) => x.trim())
     .filter(Boolean);
 
-export async function rehberiKaydet(form: FormData): Promise<EylemSonucu> {
+export async function markayiKaydet(form: FormData): Promise<EylemSonucu> {
   return eylem(async () => {
-    await markaGuncelle(alan(form, "id"), {
+    const m = await markaGetir(alan(form, "id"));
+    if (!m) throw new IsKurali("Marka bulunamadı.");
+    const gizlilik = alan(form, "gizlilik");
+    const kategori = alan(form, "kategori");
+    if (!Object.hasOwn(YOUTUBE_GIZLILIKLERI, gizlilik) || !Object.hasOwn(YOUTUBE_KATEGORILERI, kategori)) throw new IsKurali("Listeden bir seçenek seç.");
+    const yapayZeka = form.has("yapayZeka");
+    const v = m.varsayilan;
+    await markaGuncelle(m.id, {
       ad: alan(form, "ad"),
       renk: alan(form, "renk"),
       rehber: {
@@ -35,6 +42,12 @@ export async function rehberiKaydet(form: FormData): Promise<EylemSonucu> {
         sabitEtiketler: parcala(alan(form, "sabitEtiketler")).map((e) => e.replace(/^#+/, "")),
         yasakliKelimeler: parcala(alan(form, "yasakliKelimeler")),
         kurallar: alan(form, "kurallar"),
+      },
+      varsayilan: {
+        youtube: { ...v.youtube, gizlilik, kategori, cocukIcin: form.has("cocukIcin"), yapayZeka },
+        tiktok: { ...v.tiktok, yapayZeka },
+        instagram: { ...v.instagram, akistaGoster: form.has("akistaGoster"), yapayZeka },
+        facebook: { ...v.facebook, yapayZeka },
       },
     });
     return "Kaydedildi.";
@@ -47,27 +60,6 @@ export async function onayKuraliniKaydet(form: FormData): Promise<EylemSonucu> {
     if (secim !== "evet" && secim !== "hayir") throw new IsKurali("Bir seçenek işaretle.");
     const donen = await onayKuraliniDegistir(alan(form, "id"), secim === "evet");
     return secim === "evet" ? `Bundan sonra her paylaşım onayını bekler.${onayaDonen(donen)}` : "Bundan sonra bu markanın paylaşımları onay beklemez.";
-  });
-}
-
-export async function varsayilanlariKaydet(form: FormData): Promise<EylemSonucu> {
-  return eylem(async () => {
-    const m = await markaGetir(alan(form, "id"));
-    if (!m) throw new IsKurali("Marka bulunamadı.");
-    const gizlilik = alan(form, "gizlilik");
-    const kategori = alan(form, "kategori");
-    if (!YOUTUBE_GIZLILIKLERI[gizlilik] || !YOUTUBE_KATEGORILERI[kategori]) throw new IsKurali("Listeden bir seçenek seç.");
-    const yapayZeka = form.has("yapayZeka");
-    const v = m.varsayilan;
-    await markaGuncelle(m.id, {
-      varsayilan: {
-        youtube: { ...v.youtube, gizlilik, kategori, cocukIcin: form.has("cocukIcin"), yapayZeka },
-        tiktok: { ...v.tiktok, yapayZeka },
-        instagram: { ...v.instagram, akistaGoster: form.has("akistaGoster"), yapayZeka },
-        facebook: { ...v.facebook, yapayZeka },
-      },
-    });
-    return "Varsayılanlar kaydedildi.";
   });
 }
 

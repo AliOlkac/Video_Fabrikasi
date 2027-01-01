@@ -41,7 +41,7 @@ export default function PanelDuzeni({ children }: { children: React.ReactNode })
           <YanMenu rozet={rozet} />
           <div className="min-w-0">
             <UstCubuk />
-            <main id="icerik" tabIndex={-1} className="alt-bosluk mx-auto max-w-[1160px] px-4 pt-7 outline-none sm:px-7 lg:mx-0 lg:px-11 lg:pt-[38px] lg:pb-16">
+            <main id="icerik" tabIndex={-1} className="alt-bosluk mx-auto max-w-[1160px] px-4 pt-7 outline-none sm:px-7 lg:px-11 lg:pt-[38px] lg:pb-16">
               {children}
             </main>
           </div>

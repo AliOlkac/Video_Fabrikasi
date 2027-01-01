@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { DisAdres, Eposta, sahipBilgisi, YasalSayfa } from "@/bilesenler/yasal";
+import { DisAdres, Iletisim, sahipBilgisi, YasalSayfa } from "@/bilesenler/yasal";
 
 export const metadata: Metadata = { title: "Koşullar", robots: { index: true, follow: true } };
 
@@ -8,8 +8,8 @@ export default async function Kosullar() {
   return (
     <YasalSayfa baslik="Kullanım koşulları">
       <p>
-        Video Fabrikası, {ad ? <b>{ad}</b> : "sahibi"} tarafından kendi sosyal medya hesaplarını yönetmek için kullanılan özel bir araçtır. Herkese açık bir hizmet değildir; yalnızca sahibi giriş
-        yapabilir.
+        Video Fabrikası, {ad ? <b>{ad}</b> : "panelin sahibi"} tarafından kendi sosyal medya hesaplarını yönetmek için kullanılan özel bir araçtır. Herkese açık bir hizmet değildir; yalnızca sahibi
+        giriş yapabilir.
       </p>
       <h2>Kullanım</h2>
       <ul>
@@ -23,10 +23,7 @@ export default async function Kosullar() {
       </ul>
       <h2>Sorumluluk</h2>
       <p>Araç olduğu gibi sunulur. Platformların kesintisi, kural değişikliği ya da bir yayını kaldırması aracın denetiminde değildir.</p>
-      <h2>İletişim</h2>
-      <p>
-        Sorular için: <Eposta eposta={eposta} />
-      </p>
+      <Iletisim ad={ad} eposta={eposta} />
       <section lang="en">
         <h2>In English</h2>
         <p className="mt-4">

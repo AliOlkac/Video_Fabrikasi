@@ -1,6 +1,7 @@
 import { Acilir, Adim, AdimListesi, DisBag, KopyaListesi, KopyaSatiri, Yazi } from "@/bilesenler/adimlar";
 import { EkleBagi } from "@/bilesenler/ekle-bagi";
 import { dugmeSinifi } from "@/bilesenler/dugme";
+import { IletisimUyarisi } from "@/bilesenler/iletisim-uyarisi";
 import Link from "next/link";
 import { anaAlanAdi } from "@/lib/alan-adi";
 import type { UygulamaDurumu } from "@/lib/uygulamalar";
@@ -32,6 +33,7 @@ export function YoutubeKurulumu({ adres, durum }: { adres: string; durum: Uygula
         <p>
           Sonra <Yazi>Branding</Yazi> sayfasında şu adresleri aynı adlı alanlara yapıştır ve <Yazi>Save</Yazi> de:
         </p>
+        <IletisimUyarisi />
         <KopyaListesi>
           <KopyaSatiri ad="Authorized domain (önce bunu ekle)" deger={anaAlanAdi(adres)} />
           <KopyaSatiri ad="Application home page" deger={`${adres}/giris`} />

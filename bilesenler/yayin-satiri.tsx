@@ -34,7 +34,7 @@ export function YayinSatiri({ an, paylasim: p, dilim, simdi }: { an: Date | null
         )}
         <span aria-hidden className="h-11 rounded-full" style={{ background: p.marka?.renk ?? "var(--cizgi-koyu)" }} />
         <span className="min-w-0">
-          <span className="block truncate font-bold">{p.ad}</span>
+          <span className="line-clamp-2 font-bold break-words sm:line-clamp-1">{p.ad}</span>
           {alt && <span className="block truncate text-kucuk text-ikincil">{alt}</span>}
         </span>
         <span className="col-start-3 flex flex-wrap items-center gap-2 sm:col-start-auto sm:justify-end">

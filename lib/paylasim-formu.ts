@@ -29,6 +29,8 @@ export type HedefTaslagi = { baslik: string; aciklama: string; etiketler: string
 export type FormBilgisi = {
   id?: string;
   surum?: number;
+  /** Dosyası düzeltilen paylaşımın, yerini bu paylaşıma bırakacak hedefi */
+  yerine?: string;
   durum: "yeni" | PaylasimTam["durum"];
   video: Pick<Video, "id" | "ad" | "dosyaUrl" | "kapakUrl" | "sureSn" | "genislik" | "yukseklik" | "boyut" | "durum">;
   hesaplar: FormHesabi[];
@@ -51,8 +53,10 @@ function etiketMetni(platform: Platform, etiketler: string[]): string {
   return platform === "youtube" ? etiketler.join(", ") : etiketler.map((e) => `#${e}`).join(" ");
 }
 
-export async function formBilgisi(s: { video: Video; paylasim?: PaylasimTam; markaId?: string; hesapId?: string }): Promise<FormBilgisi> {
+/** `kopya`: metinleri alınacak eski paylaşım (düzeltilmiş dosyayla yeniden hazırlanırken). */
+export async function formBilgisi(s: { video: Video; paylasim?: PaylasimTam; kopya?: PaylasimTam; markaId?: string; hesapId?: string }): Promise<FormBilgisi> {
   const { video, paylasim: p } = s;
+  const yerine = s.kopya?.hedefler.find((h) => h.hesapId === s.hesapId && h.durum === "hata")?.id;
   const [hesaplar, markalar, dilim, digerleri] = await Promise.all([hesaplariGetir(), markalariGetir(), ayarOku("saatDilimi"), paylasimlariGetir({ videoId: video.id, sinir: 50 })]);
   const simdi = new Date();
   const acik = p?.hedefler.filter((h) => h.durum === "bekliyor" || h.durum === "hata") ?? [];
@@ -71,7 +75,7 @@ export async function formBilgisi(s: { video: Video; paylasim?: PaylasimTam; mar
   const metinler: Record<string, HedefTaslagi> = {};
   for (const h of secilebilir) {
     const marka = markalar.find((m) => m.id === h.markaId);
-    const eski = acik.find((x) => x.hesapId === h.id);
+    const eski = acik.find((x) => x.hesapId === h.id) ?? s.kopya?.hedefler.find((x) => x.hesapId === h.id);
     const sabit = etiketleriDuzenle(h.platform, marka?.rehber.sabitEtiketler ?? []).slice(0, METIN_SINIRI[h.platform].etiketAdedi);
     metinler[h.id] = {
       baslik: eski?.baslik ?? (h.platform === "youtube" ? video.ad : ""),
@@ -127,6 +131,7 @@ export async function formBilgisi(s: { video: Video; paylasim?: PaylasimTam; mar
     enErken: yerelGirdi(simdi, dilim),
     enGec: yerelGirdi(new Date(simdi.getTime() + 365 * GUN), dilim),
     hizliSaatler: hizli,
+    yerine,
     yapayZeka: (acik.length ? acik.map((h) => h.ayarlar) : secili.map((id) => metinler[id]!.ayarlar)).some((a) => a.yapayZeka === true),
   };
 }

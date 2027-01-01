@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { DisAdres, Eposta, sahipBilgisi, YasalSayfa } from "@/bilesenler/yasal";
+import { DisAdres, Iletisim, sahipBilgisi, YasalSayfa } from "@/bilesenler/yasal";
 
 export const metadata: Metadata = { title: "Gizlilik", robots: { index: true, follow: true } };
 
@@ -9,8 +9,8 @@ export default async function Gizlilik() {
   return (
     <YasalSayfa baslik="Gizlilik">
       <p>
-        Video Fabrikası, {ad ? <b>{ad}</b> : "sahibi"} tarafından yalnızca kendi sosyal medya hesaplarında video yayınlamak için kullanılan özel bir araçtır. Başkalarına üyelik açmaz, ziyaretçiden
-        bilgi toplamaz, reklam ya da izleme kodu kullanmaz.
+        Video Fabrikası, {ad ? <b>{ad}</b> : "panelin sahibi"} tarafından yalnızca kendi sosyal medya hesaplarında video yayınlamak için kullanılan özel bir araçtır. Başkalarına üyelik açmaz,
+        ziyaretçiden bilgi toplamaz, reklam ya da izleme kodu kullanmaz.
       </p>
 
       <h2>Hangi bilgiler saklanır?</h2>
@@ -50,10 +50,7 @@ export default async function Gizlilik() {
         sayfasındadır.
       </p>
 
-      <h2>İletişim</h2>
-      <p>
-        Sorular için: <Eposta eposta={eposta} />
-      </p>
+      <Iletisim ad={ad} eposta={eposta} />
 
       <section lang="en">
         <h2>In English</h2>

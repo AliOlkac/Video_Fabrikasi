@@ -36,10 +36,10 @@ export default async function ElleEkleSayfasi({ searchParams }: { searchParams: 
             </div>
           </fieldset>
           <div>
-            <Etiket id="ad" yardim="Facebook sayfasıysa sayfanın adını yaz.">
+            <Etiket id="ad" yardim="Profilinin bağlantısını da yapıştırabilirsin. Facebook sayfasıysa sayfanın adını yaz.">
               Kullanıcı adı
             </Etiket>
-            <input id="ad" name="ad" required maxLength={61} autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="@kanaladi" aria-describedby="ad-yardim" className="alan" />
+            <input id="ad" name="ad" required maxLength={200} autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="@kanaladi" aria-describedby="ad-yardim" className="alan" />
           </div>
           <div>
             <Etiket id="marka" yardim="Claude metinleri bu markanın diliyle yazar.">
@@ -54,7 +54,7 @@ export default async function ElleEkleSayfasi({ searchParams }: { searchParams: 
           <ol className="mt-1 list-decimal space-y-1.5 pl-5">
             <li>Claude açıklamayı ve etiketleri yazar, sen onaylarsın.</li>
             <li>Saati gelince Masa&apos;da &quot;paylaş&quot; işi belirir.</li>
-            <li>Videoyu telefonuna indirir, metni tek dokunuşla kopyalar, uygulamada yapıştırırsın.</li>
+            <li>Metni tek dokunuşla kopyalar, videoyu telefonuna alır, uygulamada paylaşırsın.</li>
           </ol>
         </Uyari>
       </div>

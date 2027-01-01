@@ -44,11 +44,11 @@ function AltBag({ oge, yol, rozet }: { oge: Oge; yol: string | null; rozet?: Rea
     <Link
       href={oge.href}
       aria-current={secili ? "page" : undefined}
-      className={`relative flex min-h-[60px] flex-1 flex-col items-center justify-center gap-1 rounded-[12px] text-[0.8125rem] font-semibold ${secili ? "text-beyaz" : "text-nav-ikincil"}`}
+      className={`relative flex min-h-[60px] flex-1 flex-col items-center justify-center gap-1 rounded-[12px] text-[0.875rem] font-semibold ${secili ? "text-beyaz" : "text-nav-ikincil"}`}
     >
       <oge.simge aria-hidden className={`size-6 ${secili ? "text-sari" : ""}`} />
       {oge.kisa ?? oge.ad}
-      {rozet && <span className="absolute top-1 left-1/2 ml-1.5 w-max scale-90">{rozet}</span>}
+      {rozet && <span className="absolute top-1 left-1/2 ml-2.5 w-max scale-90">{rozet}</span>}
     </Link>
   );
 }
